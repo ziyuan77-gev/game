@@ -89,7 +89,7 @@ public final class GomokuScreen extends ScaledScreen {
 
     private State state = State.PLAYER_TURN;
     private int wins;
-    private int aiLevel = 4;
+    private int aiLevel = 5;
     private int hoverAiLevel;
     private int hintsLeft = 3;
     private int hintCol = -1;
@@ -136,6 +136,7 @@ public final class GomokuScreen extends ScaledScreen {
         bind(KeyEvent.VK_2, "ai-normal", () -> setAiLevel(2));
         bind(KeyEvent.VK_3, "ai-hard", () -> setAiLevel(3));
         bind(KeyEvent.VK_4, "ai-master", () -> setAiLevel(4));
+        bind(KeyEvent.VK_5, "ai-super", () -> setAiLevel(5));
         bind(KeyEvent.VK_ESCAPE, "menu", () -> {
             if (exitToMenu != null) {
                 exitToMenu.run();
@@ -220,9 +221,9 @@ public final class GomokuScreen extends ScaledScreen {
         if (y < 30 || y > 72) {
             return 0;
         }
-        for (int i = 0; i < 4; i++) {
-            double x = 300 + i * 86;
-            if (point.getX() >= x && point.getX() <= x + 78) {
+        for (int i = 0; i < 5; i++) {
+            double x = 292 + i * 68;
+            if (point.getX() >= x && point.getX() <= x + 64) {
                 return i + 1;
             }
         }
@@ -328,7 +329,7 @@ public final class GomokuScreen extends ScaledScreen {
     }
 
     private void setAiLevel(int level) {
-        aiLevel = Math.max(1, Math.min(4, level));
+        aiLevel = Math.max(1, Math.min(5, level));
         SoundFx.play("click");
         repaint();
     }
@@ -391,8 +392,9 @@ public final class GomokuScreen extends ScaledScreen {
         if (aiLevel >= 3) {
             // Forced-win search: continuous fours and open-four/double-four
             // threats. This finds wins that a static pattern score misses.
-            int forcedDepth = aiLevel >= 4 ? 6 : 5;
-            long forcedBudget = aiLevel >= 4 ? 450_000_000L : 300_000_000L;
+            int forcedDepth = aiLevel >= 5 ? 7 : aiLevel >= 4 ? 6 : 5;
+            long forcedBudget = aiLevel >= 5 ? 700_000_000L
+                    : aiLevel >= 4 ? 450_000_000L : 300_000_000L;
             int[] forced = vcfMove(WHITE, forcedDepth,
                     System.nanoTime() + forcedBudget);
             if (forced != null) {
@@ -413,11 +415,13 @@ public final class GomokuScreen extends ScaledScreen {
         // Hard mode: simulate the opponent's best tactical reply and then the
         // AI's follow-up. Double threats and forced blocks get explicit
         // penalties, so the AI does not walk into a lost race.
-        int defenseDepth = aiLevel >= 4 ? 4 : 3;
-        long defenseBudget = aiLevel >= 4 ? 220_000_000L : 150_000_000L;
+        int defenseDepth = aiLevel >= 5 ? 5 : aiLevel >= 4 ? 4 : 3;
+        long defenseBudget = aiLevel >= 5 ? 320_000_000L
+                : aiLevel >= 4 ? 220_000_000L : 150_000_000L;
         boolean opponentForced = aiLevel >= 3 && vcfMove(BLACK, defenseDepth,
                 System.nanoTime() + defenseBudget) != null;
-        int limit = Math.min(aiLevel >= 4 ? 22 : 18, scored.size());
+        int limit = Math.min(aiLevel >= 5 ? 28 : aiLevel >= 4 ? 22 : 18,
+                scored.size());
         long bestValue = Long.MIN_VALUE;
         int[] bestMove = new int[]{scored.get(0).col, scored.get(0).row};
         long started = System.nanoTime();
@@ -430,9 +434,10 @@ public final class GomokuScreen extends ScaledScreen {
             }
             int opponentWins = countWinningMoves(BLACK, 2);
             long defenseBonus = 0;
-            if (opponentForced && i < (aiLevel >= 4 ? 10 : 8)) {
+            if (opponentForced && i < (aiLevel >= 5 ? 12 : aiLevel >= 4 ? 10 : 8)) {
                 boolean stillForced = vcfMove(BLACK, defenseDepth,
-                        System.nanoTime() + (aiLevel >= 4 ? 100_000_000L : 80_000_000L)) != null;
+                        System.nanoTime() + (aiLevel >= 5 ? 140_000_000L
+                                : aiLevel >= 4 ? 100_000_000L : 80_000_000L)) != null;
                 defenseBonus = stillForced ? -30_000_000L : 30_000_000L;
             }
             int[] reply = bestReplyMove(BLACK);
@@ -466,7 +471,8 @@ public final class GomokuScreen extends ScaledScreen {
                 bestMove = new int[]{move.col, move.row};
             }
             if (i >= 5 && System.nanoTime() - started
-                    > (aiLevel >= 4 ? 350_000_000L : 240_000_000L)) {
+                    > (aiLevel >= 5 ? 500_000_000L
+                    : aiLevel >= 4 ? 350_000_000L : 240_000_000L)) {
                 break;
             }
         }
@@ -905,7 +911,7 @@ public final class GomokuScreen extends ScaledScreen {
         g.setFont(Theme.regular(12));
         g.setColor(Theme.alpha(Theme.PINK, 220));
         String levelName = aiLevel == 1 ? "休闲" : aiLevel == 2 ? "普通"
-                : aiLevel == 3 ? "挑战" : "大师";
+                : aiLevel == 3 ? "挑战" : aiLevel == 4 ? "大师" : "超级";
         g.drawString("GOMOKU  ·  你执黑先行  ·  AI " + levelName, 50, 74);
 
         g.setColor(Theme.alpha(Theme.PINK, 170));
@@ -914,13 +920,13 @@ public final class GomokuScreen extends ScaledScreen {
         g.setFont(Theme.regular(10));
         g.setColor(Theme.alpha(Theme.MUTED, 220));
         g.drawString("AI 难度", 240, 55);
-        String[] levelNames = {"休闲", "普通", "挑战", "大师"};
+        String[] levelNames = {"休闲", "普通", "挑战", "大师", "超级"};
         for (int i = 0; i < levelNames.length; i++) {
             int level = i + 1;
             boolean active = aiLevel == level;
             boolean hover = hoverAiLevel == level;
-            double x = 300 + i * 86;
-            Shape tab = Theme.round(x, 30, 78, 40, 12);
+            double x = 292 + i * 68;
+            Shape tab = Theme.round(x, 30, 64, 40, 12);
             g.setColor(Theme.alpha(active ? Theme.PINK : Theme.PANEL,
                     active ? 42 : hover ? 210 : 165));
             g.fill(tab);
@@ -930,7 +936,7 @@ public final class GomokuScreen extends ScaledScreen {
             g.setFont(active ? Theme.bold(13) : Theme.regular(12));
             g.setColor(active ? Theme.PINK : hover
                     ? Theme.TEXT : Theme.alpha(Theme.MUTED, 225));
-            Theme.drawCentered(g, levelNames[i], x + 39, 55);
+            Theme.drawCentered(g, levelNames[i], x + 32, 55);
             g.setFont(Theme.regular(8));
             g.setColor(Theme.alpha(active ? Theme.PINK : Theme.DIM, 190));
             g.drawString(String.valueOf(level), (float) (x + 9), (float) (yTabBaseline()));
@@ -1167,7 +1173,7 @@ public final class GomokuScreen extends ScaledScreen {
         g.setFont(Theme.regular(12));
         g.setColor(Theme.alpha(Theme.MUTED, 190));
         Theme.drawCentered(g,
-                "点击落子  ·  1-4 AI 难度  ·  H 提示(" + hintsLeft + ")  ·  U 撤销  ·  R 重开  ·  Esc 菜单",
+                "点击落子  ·  1-5 AI 难度  ·  H 提示(" + hintsLeft + ")  ·  U 撤销  ·  R 重开  ·  Esc 菜单",
                 W / 2.0, 786);
     }
 }
