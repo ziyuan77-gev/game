@@ -1,0 +1,4 @@
+休闲小游戏合集 v2.0
+
+双击 run.bat 启动，或执行：
+java -jar CasualGames.jar

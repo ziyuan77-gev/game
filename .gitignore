@@ -1,0 +1,8 @@
+build/
+out/
+*.class
+hs_err_pid*
+.idea/
+.vscode/
+*.iml
+.DS_Store
