@@ -93,7 +93,9 @@ public final class XiangqiScreen extends ScaledScreen {
     private int lastToY = -1;
     private boolean aiThinking;
     private int aiToken;
-    private String aiStatus = "AI: 内置";
+    private String aiStatus = "AI: 强化";
+    private final Move[][] killers = new Move[12][2];
+    private final int[][] historyScores = new int[90][90];
 
     public XiangqiScreen(Runnable exitToMenu) {
         super(W, H);
@@ -233,7 +235,7 @@ public final class XiangqiScreen extends ScaledScreen {
         lastFromY = -1;
         lastToX = -1;
         lastToY = -1;
-        aiStatus = "AI: 内置";
+        aiStatus = "AI: 强化";
         repaint();
     }
 
@@ -341,7 +343,7 @@ public final class XiangqiScreen extends ScaledScreen {
             SoundFx.play("lose");
         } else {
             state = State.PLAYER_TURN;
-            aiStatus = "AI: 内置";
+            aiStatus = "AI: 强化";
         }
         repaint();
     }
@@ -366,7 +368,7 @@ public final class XiangqiScreen extends ScaledScreen {
         selectedX = -1;
         selectedY = -1;
         selectedMoves.clear();
-        aiStatus = "AI: 内置";
+        aiStatus = "AI: 强化";
         SoundFx.play("click");
         repaint();
     }
@@ -622,26 +624,31 @@ public final class XiangqiScreen extends ScaledScreen {
     }
 
     private Move findBestMove(int side) {
-        long deadline = System.nanoTime() + 1_300_000_000L;
-        List<Move> moves = legalMoves(side);
-        if (moves.isEmpty()) {
+        long deadline = System.nanoTime() + 1_800_000_000L;
+        List<Move> rootMoves = legalMoves(side);
+        if (rootMoves.isEmpty()) {
             return null;
         }
-        moves.sort(Comparator.comparingInt(m -> -captureValue(m)));
-        Move best = moves.get(0);
-        for (int depth = 1; depth <= 4; depth++) {
+        for (Move[] pair : killers) {
+            pair[0] = null;
+            pair[1] = null;
+        }
+        for (int[] row : historyScores) {
+            java.util.Arrays.fill(row, 0);
+        }
+        Move best = orderMoves(rootMoves, side, 0, null).get(0);
+        for (int depth = 1; depth <= 5; depth++) {
             Move depthBest = null;
             long depthBestValue = Long.MIN_VALUE;
             boolean complete = true;
-            List<Move> ordered = new ArrayList<>(moves);
-            ordered.remove(best);
-            ordered.add(0, best);
+            List<Move> ordered = orderMoves(rootMoves, side, 0, best);
             for (Move move : ordered) {
                 int piece = board[move.fromY][move.fromX];
                 int captured = board[move.toY][move.toX];
                 board[move.toY][move.toX] = piece;
                 board[move.fromY][move.fromX] = 0;
-                long value = -alphaBeta(depth - 1, -side, -WIN_SCORE, WIN_SCORE, deadline);
+                long value = -alphaBeta(depth - 1, -side, -WIN_SCORE,
+                        WIN_SCORE, 1, deadline);
                 board[move.fromY][move.fromX] = piece;
                 board[move.toY][move.toX] = captured;
                 value += random.nextInt(3);
@@ -649,7 +656,7 @@ public final class XiangqiScreen extends ScaledScreen {
                     depthBestValue = value;
                     depthBest = move;
                 }
-                if (System.nanoTime() > deadline) {
+                if (System.nanoTime() >= deadline) {
                     complete = false;
                     break;
                 }
@@ -664,25 +671,90 @@ public final class XiangqiScreen extends ScaledScreen {
         return best;
     }
 
-    private long alphaBeta(int depth, int side, long alpha, long beta, long deadline) {
-        if (System.nanoTime() > deadline) {
+    private long alphaBeta(int depth, int side, long alpha, long beta,
+                           int ply, long deadline) {
+        if (System.nanoTime() >= deadline) {
             return evaluate(side);
         }
         if (depth <= 0) {
-            return evaluate(side);
+            return quiescence(side, alpha, beta, ply, deadline, 3);
         }
         List<Move> moves = legalMoves(side);
         if (moves.isEmpty()) {
-            return -WIN_SCORE + (3 - depth);
+            return -WIN_SCORE + ply;
         }
-        moves.sort(Comparator.comparingInt(m -> -captureValue(m)));
+        moves = orderMoves(moves, side, ply, null);
         long best = -WIN_SCORE;
         for (Move move : moves) {
             int piece = board[move.fromY][move.fromX];
             int captured = board[move.toY][move.toX];
             board[move.toY][move.toX] = piece;
             board[move.fromY][move.fromX] = 0;
-            long value = -alphaBeta(depth - 1, -side, -beta, -alpha, deadline);
+            long value = -alphaBeta(depth - 1, -side, -beta, -alpha,
+                    ply + 1, deadline);
+            board[move.fromY][move.fromX] = piece;
+            board[move.toY][move.toX] = captured;
+            if (value > best) {
+                best = value;
+            }
+            if (best > alpha) {
+                alpha = best;
+            }
+            if (alpha >= beta) {
+                rememberCutoff(move, ply, depth);
+                break;
+            }
+            if (System.nanoTime() >= deadline) {
+                break;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Capture-only search. When the side to move is in check, all evasions are
+     * considered so the main search cannot stop in the middle of a mating net.
+     */
+    private long quiescence(int side, long alpha, long beta, int ply,
+                            long deadline, int qdepth) {
+        if (System.nanoTime() >= deadline) {
+            return evaluate(side);
+        }
+        boolean inCheck = isInCheck(side);
+        long standPat = evaluate(side);
+        if (!inCheck) {
+            if (standPat >= beta) {
+                return standPat;
+            }
+            if (standPat > alpha) {
+                alpha = standPat;
+            }
+        }
+        if (qdepth <= 0) {
+            return inCheck ? evaluate(side) : standPat;
+        }
+        List<Move> legal = legalMoves(side);
+        if (legal.isEmpty()) {
+            return -WIN_SCORE + ply;
+        }
+        List<Move> moves = new ArrayList<>();
+        for (Move move : legal) {
+            if (inCheck || board[move.toY][move.toX] != 0) {
+                moves.add(move);
+            }
+        }
+        if (moves.isEmpty()) {
+            return inCheck ? -WIN_SCORE + ply : standPat;
+        }
+        moves = orderMoves(moves, side, ply, null);
+        long best = inCheck ? -WIN_SCORE : standPat;
+        for (Move move : moves) {
+            int piece = board[move.fromY][move.fromX];
+            int captured = board[move.toY][move.toX];
+            board[move.toY][move.toX] = piece;
+            board[move.fromY][move.fromX] = 0;
+            long value = -quiescence(-side, -beta, -alpha, ply + 1,
+                    deadline, qdepth - 1);
             board[move.fromY][move.fromX] = piece;
             board[move.toY][move.toX] = captured;
             if (value > best) {
@@ -694,19 +766,93 @@ public final class XiangqiScreen extends ScaledScreen {
             if (alpha >= beta) {
                 break;
             }
-            if (System.nanoTime() > deadline) {
+            if (System.nanoTime() >= deadline) {
                 break;
             }
         }
         return best;
     }
 
-    private int captureValue(Move move) {
+    private List<Move> orderMoves(List<Move> moves, int side, int ply, Move preferred) {
+        List<Move> ordered = new ArrayList<>(moves);
+        ordered.sort((a, b) -> Long.compare(
+                moveOrderScore(b, side, ply, preferred),
+                moveOrderScore(a, side, ply, preferred)));
+        return ordered;
+    }
+
+    private long moveOrderScore(Move move, int side, int ply, Move preferred) {
+        if (preferred != null && sameMove(move, preferred)) {
+            return 1_000_000_000L;
+        }
+        long score = 0;
         int captured = board[move.toY][move.toX];
-        return captured == 0 ? 0 : pieceValue(Math.abs(captured));
+        if (captured != 0) {
+            score += 100_000L + pieceValue(Math.abs(captured)) * 12L
+                    - pieceValue(Math.abs(board[move.fromY][move.fromX])) * 2L;
+        }
+        if (ply >= 0 && ply < killers.length) {
+            if (sameMove(move, killers[ply][0])) {
+                score += 50_000;
+            } else if (sameMove(move, killers[ply][1])) {
+                score += 35_000;
+            }
+        }
+        int from = move.fromY * 9 + move.fromX;
+        int to = move.toY * 9 + move.toX;
+        score += Math.min(historyScores[from][to], 20_000);
+        return score;
+    }
+
+    private void rememberCutoff(Move move, int ply, int depth) {
+        if (ply >= 0 && ply < killers.length) {
+            if (!sameMove(move, killers[ply][0])) {
+                killers[ply][1] = killers[ply][0];
+                killers[ply][0] = move;
+            }
+        }
+        int from = move.fromY * 9 + move.fromX;
+        int to = move.toY * 9 + move.toX;
+        historyScores[from][to] = Math.min(100_000,
+                historyScores[from][to] + depth * depth * 8);
+    }
+
+    private boolean sameMove(Move a, Move b) {
+        return a != null && b != null
+                && a.fromX == b.fromX && a.fromY == b.fromY
+                && a.toX == b.toX && a.toY == b.toY;
     }
 
     private long evaluate(int side) {
+        if (findKing(RED) == null) {
+            return side == RED ? -WIN_SCORE : WIN_SCORE;
+        }
+        if (findKing(BLACK) == null) {
+            return side == BLACK ? -WIN_SCORE : WIN_SCORE;
+        }
+        int[] redPawnFiles = new int[9];
+        int[] blackPawnFiles = new int[9];
+        int redAdvisors = 0;
+        int redElephants = 0;
+        int blackAdvisors = 0;
+        int blackElephants = 0;
+        for (int y = 0; y < 10; y++) {
+            for (int x = 0; x < 9; x++) {
+                int piece = board[y][x];
+                if (Math.abs(piece) == PAWN) {
+                    if (piece > 0) {
+                        redPawnFiles[x]++;
+                    } else if (piece < 0) {
+                        blackPawnFiles[x]++;
+                    }
+                } else if (Math.abs(piece) == ADVISOR) {
+                    if (piece > 0) redAdvisors++; else blackAdvisors++;
+                } else if (Math.abs(piece) == ELEPHANT) {
+                    if (piece > 0) redElephants++; else blackElephants++;
+                }
+            }
+        }
+
         long redScore = 0;
         for (int y = 0; y < 10; y++) {
             for (int x = 0; x < 9; x++) {
@@ -715,20 +861,63 @@ public final class XiangqiScreen extends ScaledScreen {
                     continue;
                 }
                 int type = Math.abs(piece);
-                long value = pieceValue(type);
                 int sy = Integer.signum(piece);
-                if (type == PAWN) {
-                    boolean crossed = sy == RED ? y <= 4 : y >= 5;
-                    if (crossed) {
-                        value += 80;
+                int rank = sy == RED ? 9 - y : y;
+                long value = pieceValue(type);
+                switch (type) {
+                    case PAWN -> {
+                        value += rank * 7L;
+                        if (rank >= 5) {
+                            value += 75;
+                        }
+                        if (x >= 3 && x <= 5) {
+                            value += 10;
+                        }
+                        if (rank >= 7) {
+                            value += 20;
+                        }
                     }
-                    int advance = sy == RED ? 9 - y : y;
-                    value += advance * 4;
-                } else if (type == HORSE || type == CANNON) {
-                    value += 12 - (Math.abs(x - 4) + Math.abs(y - 4.5) * 0.6) * 2;
+                    case HORSE -> {
+                        value += Math.max(0, 4 - (Math.abs(x - 4)
+                                + Math.abs(rank - 4) / 2)) * 11L;
+                        if (rank >= 5) {
+                            value += 12;
+                        }
+                    }
+                    case CANNON -> {
+                        value += Math.max(0, 4 - Math.abs(x - 4)) * 7L;
+                        value += Math.max(0, 5 - Math.abs(rank - 5)) * 4L;
+                        if (x == 4) {
+                            value += 18;
+                        }
+                    }
+                    case ROOK -> {
+                        value += rank * 4L;
+                        int ownPawns = sy == RED ? redPawnFiles[x] : blackPawnFiles[x];
+                        int enemyPawns = sy == RED ? blackPawnFiles[x] : redPawnFiles[x];
+                        if (ownPawns == 0) {
+                            value += enemyPawns == 0 ? 24 : 12;
+                        }
+                        if (rank >= 7) {
+                            value += 20;
+                        }
+                    }
+                    case ADVISOR, ELEPHANT -> {
+                        value += sy == RED ? rank * 2L : rank * 2L;
+                    }
+                    case KING -> value += 12;
+                    default -> {
+                    }
                 }
                 redScore += sy * value;
             }
+        }
+        redScore += redAdvisors * 14L + redElephants * 10L;
+        redScore -= blackAdvisors * 14L + blackElephants * 10L;
+        // Doubled pawns are usually a weakness in xiangqi.
+        for (int x = 0; x < 9; x++) {
+            if (redPawnFiles[x] > 1) redScore -= (redPawnFiles[x] - 1) * 8L;
+            if (blackPawnFiles[x] > 1) redScore += (blackPawnFiles[x] - 1) * 8L;
         }
         return redScore * side;
     }
@@ -739,8 +928,8 @@ public final class XiangqiScreen extends ScaledScreen {
             case ROOK -> 900;
             case CANNON -> 450;
             case HORSE -> 400;
-            case ADVISOR -> 200;
-            case ELEPHANT -> 200;
+            case ADVISOR -> 210;
+            case ELEPHANT -> 210;
             default -> 100;
         };
     }
@@ -920,7 +1109,7 @@ public final class XiangqiScreen extends ScaledScreen {
             text = aiThinking ? "AI 思考中…" : "AI 回合";
         } else {
             text = "红方行棋" + (isInCheck(RED) ? " · 将军！" : "")
-                    + "   ·   AI: 内置";
+                    + "   ·   AI: 强化";
         }
         g.setFont(Theme.regular(10));
         g.setColor(Theme.alpha(Theme.MUTED, 220));

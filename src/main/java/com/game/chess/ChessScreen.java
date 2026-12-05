@@ -110,7 +110,9 @@ public final class ChessScreen extends ScaledScreen {
     private int hoverY = -1;
     private boolean aiThinking;
     private int aiToken;
-    private String aiStatus = "AI: 内置";
+    private String aiStatus = "AI: 强化";
+    private final Move[][] killers = new Move[16][2];
+    private final int[][] historyScores = new int[64][64];
 
     public ChessScreen(Runnable exitToMenu) {
         super(W, H);
@@ -240,7 +242,7 @@ public final class ChessScreen extends ScaledScreen {
         selectedY = -1;
         selectedMoves.clear();
         lastFromX = lastFromY = lastToX = lastToY = -1;
-        aiStatus = "AI: 内置";
+        aiStatus = "AI: 强化";
         repaint();
     }
 
@@ -356,7 +358,7 @@ public final class ChessScreen extends ScaledScreen {
             SoundFx.play("lose");
         } else {
             state = State.PLAYER_TURN;
-            aiStatus = "AI: 内置";
+            aiStatus = "AI: 强化";
         }
         repaint();
     }
@@ -379,7 +381,7 @@ public final class ChessScreen extends ScaledScreen {
         state = State.PLAYER_TURN;
         selectedX = selectedY = -1;
         selectedMoves.clear();
-        aiStatus = "AI: 内置";
+        aiStatus = "AI: 强化";
         SoundFx.play("click");
         repaint();
     }
@@ -664,29 +666,35 @@ public final class ChessScreen extends ScaledScreen {
     }
 
     private Move findBestMove(int side) {
-        long deadline = System.nanoTime() + 1_300_000_000L;
-        List<Move> moves = legalMoves(side);
-        if (moves.isEmpty()) return null;
-        moves.sort(Comparator.comparingInt(m -> -captureValue(m)));
-        Move best = moves.get(0);
-        for (int depth = 1; depth <= 4; depth++) {
+        long deadline = System.nanoTime() + 1_800_000_000L;
+        List<Move> rootMoves = legalMoves(side);
+        if (rootMoves.isEmpty()) {
+            return null;
+        }
+        for (Move[] pair : killers) {
+            pair[0] = null;
+            pair[1] = null;
+        }
+        for (int[] row : historyScores) {
+            java.util.Arrays.fill(row, 0);
+        }
+        Move best = orderMoves(rootMoves, side, 0, null).get(0);
+        for (int depth = 1; depth <= 5; depth++) {
             Move depthBest = null;
             long depthBestValue = Long.MIN_VALUE;
             boolean complete = true;
-            List<Move> ordered = new ArrayList<>(moves);
-            ordered.remove(best);
-            ordered.add(0, best);
-            for (Move move : ordered) {
+            for (Move move : orderMoves(rootMoves, side, 0, best)) {
                 Snapshot snapshot = captureSnapshot();
                 applyMoveOnly(move);
-                long value = -alphaBeta(depth - 1, -side, -WIN_SCORE, WIN_SCORE, deadline);
+                long value = -alphaBeta(depth - 1, -side, -WIN_SCORE,
+                        WIN_SCORE, 1, deadline);
                 restore(snapshot);
                 value += random.nextInt(3);
                 if (value > depthBestValue) {
                     depthBestValue = value;
                     depthBest = move;
                 }
-                if (System.nanoTime() > deadline) {
+                if (System.nanoTime() >= deadline) {
                     complete = false;
                     break;
                 }
@@ -701,89 +709,275 @@ public final class ChessScreen extends ScaledScreen {
         return best;
     }
 
-    private long alphaBeta(int depth, int side, long alpha, long beta, long deadline) {
-        if (System.nanoTime() > deadline) return evaluate(side);
-        if (depth <= 0) return quiescence(side, alpha, beta, deadline, 2);
+    private long alphaBeta(int depth, int side, long alpha, long beta,
+                           int ply, long deadline) {
+        if (System.nanoTime() >= deadline) {
+            return evaluate(side);
+        }
+        if (depth <= 0) {
+            return quiescence(side, alpha, beta, deadline, 3, ply);
+        }
         List<Move> moves = legalMoves(side);
         if (moves.isEmpty()) {
-            return isInCheck(side) ? -WIN_SCORE + (4 - depth) : 0;
+            return isInCheck(side) ? -WIN_SCORE + ply : 0;
         }
-        moves.sort(Comparator.comparingInt(m -> -captureValue(m)));
+        moves = orderMoves(moves, side, ply, null);
         long best = -WIN_SCORE;
         for (Move move : moves) {
             Snapshot snapshot = captureSnapshot();
             applyMoveOnly(move);
-            long value = -alphaBeta(depth - 1, -side, -beta, -alpha, deadline);
+            long value = -alphaBeta(depth - 1, -side, -beta, -alpha,
+                    ply + 1, deadline);
             restore(snapshot);
-            if (value > best) best = value;
-            if (best > alpha) alpha = best;
-            if (alpha >= beta) break;
-            if (System.nanoTime() > deadline) break;
+            if (value > best) {
+                best = value;
+            }
+            if (best > alpha) {
+                alpha = best;
+            }
+            if (alpha >= beta) {
+                rememberCutoff(move, ply, depth);
+                break;
+            }
+            if (System.nanoTime() >= deadline) {
+                break;
+            }
         }
         return best;
     }
 
-    private long quiescence(int side, long alpha, long beta, long deadline, int qdepth) {
+    /**
+     * Search only forcing moves (captures and promotions). If the side to move
+     * is in check, every evasion is examined so mating lines are not truncated.
+     */
+    private long quiescence(int side, long alpha, long beta, long deadline,
+                            int qdepth, int ply) {
+        if (System.nanoTime() >= deadline) {
+            return evaluate(side);
+        }
+        boolean inCheck = isInCheck(side);
         long standPat = evaluate(side);
-        if (qdepth <= 0 || System.nanoTime() > deadline) return standPat;
-        if (standPat >= beta) return standPat;
-        if (standPat > alpha) alpha = standPat;
-        List<Move> captures = new ArrayList<>();
-        for (Move move : legalMoves(side)) {
-            if (board[move.toY][move.toX] != 0 || move.special == 2
-                    || move.special == 3) {
-                captures.add(move);
+        if (!inCheck) {
+            if (standPat >= beta) {
+                return standPat;
+            }
+            if (standPat > alpha) {
+                alpha = standPat;
             }
         }
-        captures.sort(Comparator.comparingInt(m -> -captureValue(m)));
-        long best = standPat;
-        for (Move move : captures) {
+        if (qdepth <= 0) {
+            return inCheck ? evaluate(side) : standPat;
+        }
+        List<Move> legal = legalMoves(side);
+        if (legal.isEmpty()) {
+            return inCheck ? -WIN_SCORE + ply : 0;
+        }
+        List<Move> moves = new ArrayList<>();
+        for (Move move : legal) {
+            if (inCheck || board[move.toY][move.toX] != 0
+                    || move.special == 2 || move.special == 3) {
+                moves.add(move);
+            }
+        }
+        if (moves.isEmpty()) {
+            return inCheck ? -WIN_SCORE + ply : standPat;
+        }
+        moves = orderMoves(moves, side, ply, null);
+        long best = inCheck ? -WIN_SCORE : standPat;
+        for (Move move : moves) {
             Snapshot snapshot = captureSnapshot();
             applyMoveOnly(move);
-            long value = -quiescence(-side, -beta, -alpha, deadline, qdepth - 1);
+            long value = -quiescence(-side, -beta, -alpha, deadline,
+                    qdepth - 1, ply + 1);
             restore(snapshot);
-            if (value > best) best = value;
-            if (best > alpha) alpha = best;
-            if (alpha >= beta) break;
-            if (System.nanoTime() > deadline) break;
+            if (value > best) {
+                best = value;
+            }
+            if (best > alpha) {
+                alpha = best;
+            }
+            if (alpha >= beta) {
+                break;
+            }
+            if (System.nanoTime() >= deadline) {
+                break;
+            }
         }
         return best;
+    }
+
+    private List<Move> orderMoves(List<Move> moves, int side, int ply, Move preferred) {
+        List<Move> ordered = new ArrayList<>(moves);
+        ordered.sort((a, b) -> Long.compare(
+                moveOrderScore(b, side, ply, preferred),
+                moveOrderScore(a, side, ply, preferred)));
+        return ordered;
+    }
+
+    private long moveOrderScore(Move move, int side, int ply, Move preferred) {
+        if (preferred != null && sameMove(move, preferred)) {
+            return 1_000_000_000L;
+        }
+        long score = captureValue(move) * 12L;
+        if (move.special == 3) {
+            score += pieceValue(QUEEN) * 8L;
+        } else if (move.special == 1) {
+            score += 6_000;
+        }
+        if (board[move.toY][move.toX] != 0) {
+            score += 100_000L - pieceValue(Math.abs(board[move.fromY][move.fromX])) * 2L;
+        }
+        if (ply >= 0 && ply < killers.length) {
+            if (sameMove(move, killers[ply][0])) {
+                score += 50_000;
+            } else if (sameMove(move, killers[ply][1])) {
+                score += 35_000;
+            }
+        }
+        int from = move.fromY * 8 + move.fromX;
+        int to = move.toY * 8 + move.toX;
+        score += Math.min(historyScores[from][to], 20_000);
+        return score;
+    }
+
+    private void rememberCutoff(Move move, int ply, int depth) {
+        if (ply >= 0 && ply < killers.length) {
+            if (!sameMove(move, killers[ply][0])) {
+                killers[ply][1] = killers[ply][0];
+                killers[ply][0] = move;
+            }
+        }
+        int from = move.fromY * 8 + move.fromX;
+        int to = move.toY * 8 + move.toX;
+        historyScores[from][to] = Math.min(100_000,
+                historyScores[from][to] + depth * depth * 8);
+    }
+
+    private boolean sameMove(Move a, Move b) {
+        return a != null && b != null
+                && a.fromX == b.fromX && a.fromY == b.fromY
+                && a.toX == b.toX && a.toY == b.toY;
     }
 
     private int captureValue(Move move) {
         int captured = board[move.toY][move.toX];
+        if (captured == 0 && move.special == 2) {
+            return pieceValue(PAWN);
+        }
         return captured == 0 ? 0 : pieceValue(Math.abs(captured));
     }
 
     private long evaluate(int side) {
-        long white = 0;
+        long whiteScore = 0;
         int whiteBishops = 0;
         int blackBishops = 0;
+        int[] whitePawnFiles = new int[8];
+        int[] blackPawnFiles = new int[8];
         for (int y = 0; y < 8; y++) {
             for (int x = 0; x < 8; x++) {
                 int piece = board[y][x];
-                if (piece == 0) continue;
-                int type = Math.abs(piece);
-                long value = pieceValue(type);
-                if (type == PAWN) {
-                    int advance = piece > 0 ? 6 - y : y - 1;
-                    value += advance * 10;
-                    if (x >= 2 && x <= 5) value += 8;
-                } else if (type == KNIGHT || type == BISHOP) {
-                    value += (int) ((7 - (Math.abs(x - 3.5) + Math.abs(y - 3.5))) * 4);
-                    if (type == BISHOP) {
-                        if (piece > 0) whiteBishops++; else blackBishops++;
-                    }
-                } else if (type == ROOK) {
-                    if (piece > 0 && y == 1) value += 18;
-                    if (piece < 0 && y == 6) value += 18;
+                if (Math.abs(piece) == PAWN) {
+                    if (piece > 0) whitePawnFiles[x]++;
+                    else if (piece < 0) blackPawnFiles[x]++;
                 }
-                white += Integer.signum(piece) * value;
             }
         }
-        if (whiteBishops >= 2) white += 30;
-        if (blackBishops >= 2) white -= 30;
-        return white * side;
+        for (int y = 0; y < 8; y++) {
+            for (int x = 0; x < 8; x++) {
+                int piece = board[y][x];
+                if (piece == 0) {
+                    continue;
+                }
+                int type = Math.abs(piece);
+                int sy = Integer.signum(piece);
+                int rank = sy == WHITE ? 7 - y : y;
+                long value = pieceValue(type);
+                switch (type) {
+                    case PAWN -> {
+                        int advance = sy == WHITE ? 6 - y : y - 1;
+                        value += advance * 12L;
+                        if (x >= 2 && x <= 5) {
+                            value += 8;
+                        }
+                        if (isPassedPawn(x, y, sy)) {
+                            value += 12 + advance * advance * 2L;
+                        }
+                    }
+                    case KNIGHT -> {
+                        value += Math.max(0, 4 - (Math.abs(x - 3) + Math.abs(rank - 3))) * 9L;
+                        if (x == 0 || x == 7) {
+                            value -= 8;
+                        }
+                    }
+                    case BISHOP -> {
+                        value += Math.max(0, 4 - (Math.abs(x - 3) + Math.abs(rank - 3))) * 7L;
+                        if (piece > 0) whiteBishops++; else blackBishops++;
+                    }
+                    case ROOK -> {
+                        if (piece > 0 && y == 1) value += 20;
+                        if (piece < 0 && y == 6) value += 20;
+                        int own = piece > 0 ? whitePawnFiles[x] : blackPawnFiles[x];
+                        int enemy = piece > 0 ? blackPawnFiles[x] : whitePawnFiles[x];
+                        if (own == 0) {
+                            value += enemy == 0 ? 24 : 12;
+                        }
+                        if (x >= 3 && x <= 4) value += 4;
+                    }
+                    case QUEEN -> value += Math.max(0, 3 - Math.abs(x - 3.5));
+                    case KING -> value += kingSafety(x, y, sy);
+                    default -> {
+                    }
+                }
+                whiteScore += sy * value;
+            }
+        }
+        if (whiteBishops >= 2) whiteScore += 32;
+        if (blackBishops >= 2) whiteScore -= 32;
+        for (int x = 0; x < 8; x++) {
+            if (whitePawnFiles[x] > 1) whiteScore -= (whitePawnFiles[x] - 1) * 9L;
+            if (blackPawnFiles[x] > 1) whiteScore += (blackPawnFiles[x] - 1) * 9L;
+            if (whitePawnFiles[x] > 0 && (x == 0 || whitePawnFiles[x - 1] == 0)
+                    && (x == 7 || whitePawnFiles[x + 1] == 0)) {
+                whiteScore -= 10;
+            }
+            if (blackPawnFiles[x] > 0 && (x == 0 || blackPawnFiles[x - 1] == 0)
+                    && (x == 7 || blackPawnFiles[x + 1] == 0)) {
+                whiteScore += 10;
+            }
+        }
+        return whiteScore * side;
+    }
+
+    private boolean isPassedPawn(int x, int y, int side) {
+        int direction = side == WHITE ? -1 : 1;
+        for (int yy = y + direction; yy >= 0 && yy < 8; yy += direction) {
+            for (int xx = Math.max(0, x - 1); xx <= Math.min(7, x + 1); xx++) {
+                if (board[yy][xx] == -side * PAWN) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private long kingSafety(int x, int y, int side) {
+        long value = 0;
+        int homeY = side == WHITE ? 7 : 0;
+        if (y == homeY) {
+            if (x == 6 || x == 2) {
+                value += 28;
+            }
+            for (int xx = Math.max(0, x - 1); xx <= Math.min(7, x + 1); xx++) {
+                int shieldY = side == WHITE ? 6 : 1;
+                int piece = board[shieldY][xx];
+                if (piece * side > 0 && Math.abs(piece) == PAWN) {
+                    value += 9;
+                }
+            }
+        } else if (y == homeY - side) {
+            value -= 12;
+        }
+        return value;
     }
 
     private int pieceValue(int type) {
@@ -937,7 +1131,7 @@ public final class ChessScreen extends ScaledScreen {
         else if (state == State.DRAW) text = "和棋 · 按 R 再来一局";
         else if (state == State.AI_TURN) text = aiThinking ? "AI 思考中…" : "AI 回合";
         else text = "白方行棋" + (isInCheck(WHITE) ? " · 将军！" : "")
-                    + "   ·   AI: 内置";
+                    + "   ·   AI: 强化";
         g.setFont(Theme.regular(10));
         g.setColor(Theme.alpha(Theme.MUTED, 220));
         Theme.drawCentered(g, text, W / 2.0, 770);

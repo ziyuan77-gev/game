@@ -387,6 +387,16 @@ public final class GomokuScreen extends ScaledScreen {
             }
         }
 
+        if (aiLevel >= 3) {
+            // Forced-win search: continuous fours and open-four/double-four
+            // threats. This finds wins that a static pattern score misses.
+            int[] forced = vcfMove(WHITE, 4,
+                    System.nanoTime() + 240_000_000L);
+            if (forced != null) {
+                return forced;
+            }
+        }
+
         double defenseWeight = aiLevel == 1 ? 0.58 : aiLevel == 2 ? 1.20 : 1.18;
         double noise = aiLevel == 1 ? 120 : aiLevel == 2 ? 8 : 0;
         List<ScoredMove> scored = scoreCandidates(WHITE, defenseWeight, noise);
@@ -397,9 +407,9 @@ public final class GomokuScreen extends ScaledScreen {
             return new int[]{scored.get(0).col, scored.get(0).row};
         }
 
-        // Hard mode: two-ply lookahead. For every promising AI move, find the
-        // strongest tactical reply available to the player and keep the move
-        // that leaves the least dangerous position.
+        // Hard mode: simulate the opponent's best tactical reply and then the
+        // AI's follow-up. Double threats and forced blocks get explicit
+        // penalties, so the AI does not walk into a lost race.
         int limit = Math.min(16, scored.size());
         long bestValue = Long.MIN_VALUE;
         int[] bestMove = new int[]{scored.get(0).col, scored.get(0).row};
@@ -411,18 +421,147 @@ public final class GomokuScreen extends ScaledScreen {
                 board[move.row][move.col] = 0;
                 return new int[]{move.col, move.row};
             }
-            long opponentThreat = bestReplyScore(BLACK);
-            long value = move.score - (long) (opponentThreat * 0.92);
+            int opponentWins = countWinningMoves(BLACK, 2);
+            int[] reply = bestReplyMove(BLACK);
+            long opponentThreat = reply == null ? 0
+                    : scoreMove(reply[0], reply[1], BLACK);
+            long value;
+            if (reply != null && opponentThreat >= WIN_SCORE) {
+                value = -WIN_SCORE;
+            } else if (reply != null) {
+                board[reply[1]][reply[0]] = BLACK;
+                if (hasFive(reply[0], reply[1], BLACK)) {
+                    value = -WIN_SCORE;
+                } else {
+                    long followUp = bestReplyScore(WHITE);
+                    value = move.score - (long) (opponentThreat * 0.90)
+                            + (long) (followUp * 0.30);
+                }
+                board[reply[1]][reply[0]] = 0;
+            } else {
+                value = move.score;
+            }
+            if (opponentWins >= 2) {
+                value -= 50_000_000L;
+            } else if (opponentWins == 1) {
+                value -= 2_000_000L;
+            }
             board[move.row][move.col] = 0;
             if (value > bestValue) {
                 bestValue = value;
                 bestMove = new int[]{move.col, move.row};
             }
-            if (i >= 5 && System.nanoTime() - started > 150_000_000L) {
+            if (i >= 5 && System.nanoTime() - started > 180_000_000L) {
                 break;
             }
         }
         return bestMove;
+    }
+
+    /**
+     * Victory-by-continuous-fours search. At every node the AI only considers
+     * moves that create a five or a four; the opponent is forced to answer the
+     * single winning point. Two winning points mean an unanswerable double
+     * threat. A small time budget keeps the UI responsive.
+     */
+    private int[] vcfMove(int player, int depth, long deadline) {
+        List<int[]> roots = forcingMoves(player, 16, deadline);
+        for (int[] root : roots) {
+            if (System.nanoTime() >= deadline) {
+                break;
+            }
+            board[root[1]][root[0]] = player;
+            boolean wins = hasFive(root[0], root[1], player)
+                    || (depth > 1 && vcfLine(player, depth - 1, deadline));
+            board[root[1]][root[0]] = 0;
+            if (wins) {
+                return new int[]{root[0], root[1]};
+            }
+        }
+        return null;
+    }
+
+    /** The player has just played a forcing move; test the opponent's reply. */
+    private boolean vcfLine(int player, int depth, long deadline) {
+        if (System.nanoTime() >= deadline) {
+            return false;
+        }
+        int opponent = player == WHITE ? BLACK : WHITE;
+        if (!winningMoves(opponent, 1).isEmpty()) {
+            return false;
+        }
+        List<int[]> wins = winningMoves(player, 2);
+        if (wins.size() >= 2) {
+            return true;
+        }
+        if (wins.isEmpty()) {
+            return false;
+        }
+        int[] block = wins.get(0);
+        board[block[1]][block[0]] = opponent;
+        boolean winsLine = !hasFive(block[0], block[1], opponent)
+                && depth > 1 && vcfTurn(player, depth - 1, deadline);
+        board[block[1]][block[0]] = 0;
+        return winsLine;
+    }
+
+    private boolean vcfTurn(int player, int depth, long deadline) {
+        if (depth <= 0 || System.nanoTime() >= deadline) {
+            return false;
+        }
+        for (int[] root : forcingMoves(player, 16, deadline)) {
+            if (System.nanoTime() >= deadline) {
+                break;
+            }
+            board[root[1]][root[0]] = player;
+            boolean wins = hasFive(root[0], root[1], player)
+                    || vcfLine(player, depth, deadline);
+            board[root[1]][root[0]] = 0;
+            if (wins) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<int[]> forcingMoves(int player, int limit, long deadline) {
+        List<ScoredMove> scored = new ArrayList<>();
+        for (int[] cell : candidateCells()) {
+            if (System.nanoTime() >= deadline) {
+                break;
+            }
+            board[cell[1]][cell[0]] = player;
+            int wins = hasFive(cell[0], cell[1], player)
+                    ? 2 : countWinningMoves(player, 2);
+            board[cell[1]][cell[0]] = 0;
+            if (wins > 0) {
+                scored.add(new ScoredMove(cell[0], cell[1], wins));
+            }
+        }
+        scored.sort((a, b) -> Long.compare(b.score, a.score));
+        List<int[]> moves = new ArrayList<>();
+        for (int i = 0; i < Math.min(limit, scored.size()); i++) {
+            ScoredMove move = scored.get(i);
+            moves.add(new int[]{move.col, move.row});
+        }
+        return moves;
+    }
+
+    private int[] bestReplyMove(int player) {
+        int[] immediate = immediateWin(player);
+        if (immediate != null) {
+            return immediate;
+        }
+        int[] best = null;
+        long bestScore = Long.MIN_VALUE;
+        for (int[] cell : candidateCells()) {
+            long score = scoreMove(cell[0], cell[1], player);
+            if (score > bestScore) {
+                bestScore = score;
+                best = cell;
+            }
+        }
+        return best;
     }
 
     private List<ScoredMove> scoreCandidates(int player, double defenseWeight, double noise) {
@@ -442,14 +581,8 @@ public final class GomokuScreen extends ScaledScreen {
     }
 
     private long bestReplyScore(int player) {
-        if (immediateWin(player) != null) {
-            return WIN_SCORE;
-        }
-        long best = 0;
-        for (int[] cell : candidateCells()) {
-            best = Math.max(best, scoreMove(cell[0], cell[1], player));
-        }
-        return best;
+        int[] move = bestReplyMove(player);
+        return move == null ? 0 : scoreMove(move[0], move[1], player);
     }
 
     private long scoreMove(int col, int row, int player) {

@@ -40,13 +40,16 @@ public final class GoScreen extends ScaledScreen {
     private static final int N = 9;
     private static final int BLACK = 1;
     private static final int WHITE = 2;
-    private static final int BOARD_X = 180;
-    private static final int BOARD_Y = 100;
-    private static final int BOARD_W = 600;
-    private static final int BOARD_H = 600;
-    private static final int CELL = 62;
-    private static final int GRID_X = 232;
-    private static final int GRID_Y = 152;
+    private static final int BOARD_X = 155;
+    private static final int BOARD_Y = 92;
+    private static final int BOARD_W = 650;
+    private static final int BOARD_H = 650;
+    private static final int CELL = 74;
+    private static final int GRID_X = 184;
+    private static final int GRID_Y = 121;
+    private static final int STONE_R = 27;
+    private static final long SEARCH_INF = 1_000_000_000L;
+    private static final long SEARCH_TIME_NS = 750_000_000L;
     private static final double KOMI = 6.5;
     private static final String WINS_KEY = "go_wins";
 
@@ -94,7 +97,7 @@ public final class GoScreen extends ScaledScreen {
     private int hoverY = -1;
     private boolean aiThinking;
     private int aiToken;
-    private String aiStatus = "AI: 内置";
+    private String aiStatus = "AI: 强化";
     private int blackScore;
     private int whiteScore;
     private boolean blackWon;
@@ -220,7 +223,7 @@ public final class GoScreen extends ScaledScreen {
         lastX = lastY = -1;
         blackScore = whiteScore = 0;
         blackWon = false;
-        aiStatus = "AI: 内置";
+        aiStatus = "AI: 强化";
         repaint();
     }
 
@@ -270,7 +273,7 @@ public final class GoScreen extends ScaledScreen {
         } else {
             side = BLACK;
             state = State.PLAYER_TURN;
-            aiStatus = "AI: 内置";
+            aiStatus = "AI: 强化";
             repaint();
         }
     }
@@ -290,7 +293,7 @@ public final class GoScreen extends ScaledScreen {
         int[] move = chooseBuiltinMove();
         if (token != aiToken || state != State.AI_TURN) return;
         aiThinking = false;
-        aiStatus = "AI: 内置";
+        aiStatus = "AI: 强化";
         if (move == null) {
             pushSnapshot();
             pass(WHITE);
@@ -316,57 +319,324 @@ public final class GoScreen extends ScaledScreen {
         repaint();
     }
 
+    private static final class Candidate {
+        final int x;
+        final int y;
+        final Result result;
+        final long heuristic;
+
+        Candidate(int x, int y, Result result, long heuristic) {
+            this.x = x;
+            this.y = y;
+            this.result = result;
+            this.heuristic = heuristic;
+        }
+    }
+
     private int[] chooseBuiltinMove() {
-        int[] best = null;
-        int bestScore = Integer.MIN_VALUE;
-        int whiteAtariBefore = atariGroups(board, WHITE);
-        int blackAtariBefore = atariGroups(board, BLACK);
-        for (int y = 0; y < N; y++) {
-            for (int x = 0; x < N; x++) {
-                if (board[y][x] != 0 || isOwnEye(board, x, y, WHITE)) {
-                    continue;
+        int[] opening = openingMove();
+        if (opening != null) {
+            return opening;
+        }
+        List<Candidate> roots = orderedCandidates(board, WHITE, positions, 20, true);
+        if (roots.isEmpty()) {
+            return null;
+        }
+        Candidate best = roots.get(0);
+        long deadline = System.nanoTime() + SEARCH_TIME_NS;
+        for (int depth = 1; depth <= 3; depth++) {
+            Candidate depthBest = null;
+            long depthBestValue = Long.MIN_VALUE;
+            boolean complete = true;
+            for (Candidate candidate : roots) {
+                List<String> line = new ArrayList<>(positions);
+                line.add(boardString(candidate.result.board));
+                long value = -goSearch(candidate.result.board, BLACK, depth - 1,
+                        -SEARCH_INF, SEARCH_INF, deadline, line, 1);
+                value += candidate.heuristic / 8;
+                if (value > depthBestValue) {
+                    depthBestValue = value;
+                    depthBest = candidate;
                 }
-                Result result = playMove(board, x, y, WHITE, positions);
-                if (result == null) continue;
-                int liberties = libertiesAt(result.board, x, y, WHITE);
-                if (liberties <= 0) continue;
-                int score = result.captured * 90 + Math.min(liberties, 7) * 8;
-                if (liberties == 1) score -= 95;
-                int whiteAtariAfter = atariGroups(result.board, WHITE);
-                int blackAtariAfter = atariGroups(result.board, BLACK);
-                score += (whiteAtariBefore - whiteAtariAfter) * 110;
-                score += (blackAtariAfter - blackAtariBefore) * 28;
-                score -= opponentBestThreat(result.board);
-                score += 6 - (Math.abs(x - 4) + Math.abs(y - 4));
-                if (lastX >= 0) {
-                    score += Math.max(0, 9 - (Math.abs(x - lastX) + Math.abs(y - lastY)));
+                if (System.nanoTime() >= deadline) {
+                    complete = false;
+                    break;
                 }
-                score += random.nextInt(5);
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = new int[]{x, y};
-                }
+            }
+            if (depthBest != null) {
+                best = depthBest;
+            }
+            if (!complete) {
+                break;
+            }
+        }
+        return new int[]{best.x, best.y};
+    }
+
+    /** Alpha-beta over legal Go moves, including captures and the ko rule. */
+    private long goSearch(int[][] b, int side, int depth, long alpha, long beta,
+                          long deadline, List<String> line, int ply) {
+        if (depth <= 0 || System.nanoTime() >= deadline) {
+            return evaluateGo(b, side);
+        }
+        List<Candidate> moves = orderedCandidates(b, side, line, 12, false);
+        if (moves.isEmpty()) {
+            return evaluateGo(b, side);
+        }
+        long best = -SEARCH_INF;
+        for (Candidate move : moves) {
+            line.add(boardString(move.result.board));
+            int opponent = side == BLACK ? WHITE : BLACK;
+            long value = -goSearch(move.result.board, opponent, depth - 1,
+                    -beta, -alpha, deadline, line, ply + 1);
+            line.remove(line.size() - 1);
+            if (value > best) {
+                best = value;
+            }
+            if (best > alpha) {
+                alpha = best;
+            }
+            if (alpha >= beta) {
+                break;
+            }
+            if (System.nanoTime() >= deadline) {
+                break;
             }
         }
         return best;
     }
 
-    private int opponentBestThreat(int[][] afterWhite) {
-        List<String> positionsAfter = new ArrayList<>(positions);
-        positionsAfter.add(boardString(afterWhite));
-        int best = 0;
+    private List<Candidate> orderedCandidates(int[][] b, int side, List<String> line,
+                                              int limit, boolean root) {
+        List<Candidate> candidates = new ArrayList<>();
         for (int y = 0; y < N; y++) {
             for (int x = 0; x < N; x++) {
-                if (afterWhite[y][x] != 0 || isOwnEye(afterWhite, x, y, BLACK)) {
+                if (b[y][x] != 0 || isOwnEye(b, x, y, side)) {
                     continue;
                 }
-                Result reply = playMove(afterWhite, x, y, BLACK, positionsAfter);
-                if (reply == null) continue;
-                int value = reply.captured * 65 + atariGroups(reply.board, WHITE) * 22;
-                if (value > best) best = value;
+                Result result = playMove(b, x, y, side, line);
+                if (result == null) {
+                    continue;
+                }
+                candidates.add(new Candidate(x, y, result,
+                        moveHeuristic(b, result, x, y, side, root)));
             }
         }
-        return best;
+        candidates.sort((a, b1) -> Long.compare(b1.heuristic, a.heuristic));
+        if (candidates.size() > limit) {
+            return new ArrayList<>(candidates.subList(0, limit));
+        }
+        return candidates;
+    }
+
+    private long moveHeuristic(int[][] before, Result result, int x, int y,
+                               int side, boolean root) {
+        int opponent = side == BLACK ? WHITE : BLACK;
+        int liberties = libertiesAt(result.board, x, y, side);
+        long score = result.captured * 140L + Math.min(liberties, 8) * 9L;
+        if (liberties == 1) {
+            score -= 170;
+        }
+        int ownAtariBefore = atariGroups(before, side);
+        int ownAtariAfter = atariGroups(result.board, side);
+        int enemyAtariBefore = atariGroups(before, opponent);
+        int enemyAtariAfter = atariGroups(result.board, opponent);
+        score += (ownAtariBefore - ownAtariAfter) * 110L;
+        score += (enemyAtariAfter - enemyAtariBefore) * 38L;
+        for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            int nx = x + d[0];
+            int ny = y + d[1];
+            if (inBoard(nx, ny) && result.board[ny][nx] == side) {
+                score += 3;
+            }
+        }
+        if (root) {
+            score += 6 - (Math.abs(x - 4) + Math.abs(y - 4));
+            if (lastX >= 0) {
+                score += Math.max(0, 9 - (Math.abs(x - lastX) + Math.abs(y - lastY)));
+            }
+            score += random.nextInt(3);
+        }
+        return score;
+    }
+
+    private int[] openingMove() {
+        if (stoneCount(board, WHITE) != 0) {
+            return null;
+        }
+        int blackStones = stoneCount(board, BLACK);
+        if (blackStones == 0) {
+            return legalPoint(4, 4);
+        }
+        int[] best = null;
+        int bestDistance = -1;
+        for (int[] corner : new int[][]{{2, 2}, {6, 2}, {2, 6}, {6, 6}}) {
+            if (board[corner[1]][corner[0]] != 0) {
+                continue;
+            }
+            int distance = lastX < 0 ? 0
+                    : Math.abs(corner[0] - lastX) + Math.abs(corner[1] - lastY);
+            if (distance > bestDistance) {
+                bestDistance = distance;
+                best = corner;
+            }
+        }
+        if (best == null) {
+            return null;
+        }
+        return legalPoint(best[0], best[1]);
+    }
+
+    private int[] legalPoint(int x, int y) {
+        if (board[y][x] != 0 || isOwnEye(board, x, y, WHITE)) {
+            return null;
+        }
+        return playMove(board, x, y, WHITE, positions) == null
+                ? null : new int[]{x, y};
+    }
+
+    private int stoneCount(int[][] b, int color) {
+        int count = 0;
+        for (int y = 0; y < N; y++) {
+            for (int x = 0; x < N; x++) {
+                if (b[y][x] == color) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Static evaluation from the perspective of {@code perspective}. It blends
+     * group safety, liberties and true eyes so the shallow search values both
+     * immediate tactics and long-term shape.
+     */
+    private long evaluateGo(int[][] b, int perspective) {
+        long score = 0;
+        boolean[][] seen = new boolean[N][N];
+        for (int y = 0; y < N; y++) {
+            for (int x = 0; x < N; x++) {
+                int color = b[y][x];
+                if (color == 0 || seen[y][x]) {
+                    continue;
+                }
+                int[] stats = groupStats(b, x, y, seen);
+                long value = stats[0] * 20L + Math.min(stats[1], 8) * 8L;
+                if (stats[1] >= 3) {
+                    value += 7;
+                } else if (stats[1] == 2) {
+                    value -= 4;
+                }
+                // Keep a group's value positive even when it has one liberty.
+                // Otherwise removing an opponent's weak group would look like
+                // a loss of score, and the AI would avoid capturing it.
+                value = Math.max(4L, value);
+                score += color == perspective ? value : -value;
+            }
+        }
+        for (int y = 0; y < N; y++) {
+            for (int x = 0; x < N; x++) {
+                if (b[y][x] != 0) {
+                    continue;
+                }
+                if (isOwnEye(b, x, y, BLACK)) {
+                    score += perspective == BLACK ? 7 : -7;
+                }
+                if (isOwnEye(b, x, y, WHITE)) {
+                    score += perspective == WHITE ? 7 : -7;
+                }
+            }
+        }
+        score += territoryScore(b, perspective);
+        return score;
+    }
+
+    /**
+     * Count only empty regions bordered by a single colour. Early regions
+     * usually touch both players' stones and remain neutral; enclosed or
+     * one-sided regions become real territory.
+     */
+    private long territoryScore(int[][] b, int perspective) {
+        boolean[][] seen = new boolean[N][N];
+        long score = 0;
+        for (int y = 0; y < N; y++) {
+            for (int x = 0; x < N; x++) {
+                if (b[y][x] != 0 || seen[y][x]) {
+                    continue;
+                }
+                List<int[]> region = new ArrayList<>();
+                int[] border = new int[2];
+                collectTerritory(b, x, y, seen, region, border);
+                if (border[0] > 0 && border[1] == 0) {
+                    score += perspective == BLACK ? region.size() * 3L : -region.size() * 3L;
+                } else if (border[1] > 0 && border[0] == 0) {
+                    score += perspective == WHITE ? region.size() * 3L : -region.size() * 3L;
+                }
+            }
+        }
+        return score;
+    }
+
+    private void collectTerritory(int[][] b, int x, int y, boolean[][] seen,
+                                  List<int[]> region, int[] border) {
+        List<int[]> stack = new ArrayList<>();
+        stack.add(new int[]{x, y});
+        while (!stack.isEmpty()) {
+            int[] point = stack.remove(stack.size() - 1);
+            int px = point[0];
+            int py = point[1];
+            if (!inBoard(px, py) || seen[py][px]) {
+                continue;
+            }
+            seen[py][px] = true;
+            if (b[py][px] == BLACK) {
+                border[0]++;
+                continue;
+            }
+            if (b[py][px] == WHITE) {
+                border[1]++;
+                continue;
+            }
+            region.add(point);
+            stack.add(new int[]{px + 1, py});
+            stack.add(new int[]{px - 1, py});
+            stack.add(new int[]{px, py + 1});
+            stack.add(new int[]{px, py - 1});
+        }
+    }
+
+    private int[] groupStats(int[][] b, int startX, int startY, boolean[][] seen) {
+        int color = b[startY][startX];
+        int stones = 0;
+        int liberties = 0;
+        boolean[][] libertySeen = new boolean[N][N];
+        List<int[]> stack = new ArrayList<>();
+        stack.add(new int[]{startX, startY});
+        while (!stack.isEmpty()) {
+            int[] point = stack.remove(stack.size() - 1);
+            int x = point[0];
+            int y = point[1];
+            if (!inBoard(x, y) || seen[y][x] || b[y][x] != color) {
+                continue;
+            }
+            seen[y][x] = true;
+            stones++;
+            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                int nx = x + d[0];
+                int ny = y + d[1];
+                if (!inBoard(nx, ny)) {
+                    continue;
+                }
+                if (b[ny][nx] == 0 && !libertySeen[ny][nx]) {
+                    libertySeen[ny][nx] = true;
+                    liberties++;
+                } else if (b[ny][nx] == color) {
+                    stack.add(new int[]{nx, ny});
+                }
+            }
+        }
+        return new int[]{stones, liberties};
     }
 
     private boolean isOwnEye(int[][] b, int x, int y, int who) {
@@ -533,7 +803,7 @@ public final class GoScreen extends ScaledScreen {
         } while (side != BLACK && !history.isEmpty());
         state = State.PLAYER_TURN;
         moves = history.size();
-        aiStatus = "AI: 内置";
+        aiStatus = "AI: 强化";
         SoundFx.play("click");
         repaint();
     }
@@ -618,7 +888,7 @@ public final class GoScreen extends ScaledScreen {
         g.drawString("围棋", 48, 52);
         g.setFont(Theme.regular(12));
         g.setColor(Theme.alpha(Theme.GREEN, 220));
-        g.drawString("GO  ·  9×9  ·  你执黑  ·  贴目 6.5", 50, 74);
+        g.drawString("GO  ·  9×9 大棋盘  ·  你执黑  ·  贴目 6.5", 50, 74);
         g.setColor(Theme.alpha(Theme.GREEN, 165));
         g.fill(Theme.round(48, 84, 42, 3, 1.5));
         pill(g, 650, 22, 124, 54, "胜场", String.valueOf(wins), Theme.GREEN);
@@ -665,8 +935,8 @@ public final class GoScreen extends ScaledScreen {
                 b.drawLine(GRID_X, y, GRID_X + (N - 1) * CELL, y);
             }
             for (int[] star : new int[][]{{2, 2}, {6, 2}, {2, 6}, {6, 6}, {4, 4}}) {
-                b.fillOval(GRID_X + star[0] * CELL - 3,
-                        GRID_Y + star[1] * CELL - 3, 6, 6);
+                b.fillOval(GRID_X + star[0] * CELL - 4,
+                        GRID_Y + star[1] * CELL - 4, 8, 8);
             }
             for (int y = 0; y < N; y++) {
                 for (int x = 0; x < N; x++) {
@@ -677,14 +947,14 @@ public final class GoScreen extends ScaledScreen {
             }
             if (hoverX >= 0 && state == State.PLAYER_TURN && board[hoverY][hoverX] == 0) {
                 b.setColor(new Color(20, 20, 20, 70));
-                b.fill(new Ellipse2D.Double(GRID_X + hoverX * CELL - 23,
-                        GRID_Y + hoverY * CELL - 23, 46, 46));
+                b.fill(new Ellipse2D.Double(GRID_X + hoverX * CELL - STONE_R,
+                        GRID_Y + hoverY * CELL - STONE_R, STONE_R * 2.0, STONE_R * 2.0));
             }
             if (lastX >= 0) {
                 b.setColor(Theme.alpha(Theme.PINK, 200));
                 b.setStroke(new BasicStroke(2f));
-                b.draw(new Ellipse2D.Double(GRID_X + lastX * CELL - 8,
-                        GRID_Y + lastY * CELL - 8, 16, 16));
+                b.draw(new Ellipse2D.Double(GRID_X + lastX * CELL - 9,
+                        GRID_Y + lastY * CELL - 9, 18, 18));
             }
         } finally {
             b.dispose();
@@ -695,37 +965,40 @@ public final class GoScreen extends ScaledScreen {
         int px = GRID_X + x * CELL;
         int py = GRID_Y + y * CELL;
         g.setColor(new Color(0, 0, 0, 80));
-        g.fill(new Ellipse2D.Double(px - 23, py - 21, 46, 46));
+        g.fill(new Ellipse2D.Double(px - STONE_R + 2, py - STONE_R + 4,
+                STONE_R * 2.0, STONE_R * 2.0));
         if (color == BLACK) {
             g.setPaint(new RadialGradientPaint(
-                    new Point2D.Double(px - 7, py - 9), 34f,
+                    new Point2D.Double(px - 8, py - 10), 39f,
                     new float[]{0f, 0.65f, 1f},
                     new Color[]{new Color(105, 116, 133),
                             new Color(35, 42, 53), new Color(8, 12, 18)}));
         } else {
             g.setPaint(new RadialGradientPaint(
-                    new Point2D.Double(px - 7, py - 9), 34f,
+                    new Point2D.Double(px - 8, py - 10), 39f,
                     new float[]{0f, 0.65f, 1f},
                     new Color[]{Color.WHITE, new Color(232, 236, 240),
                             new Color(163, 174, 188)}));
         }
-        g.fill(new Ellipse2D.Double(px - 24, py - 24, 48, 48));
+        g.fill(new Ellipse2D.Double(px - STONE_R, py - STONE_R,
+                STONE_R * 2.0, STONE_R * 2.0));
         g.setColor(color == BLACK ? new Color(255, 255, 255, 55)
                 : new Color(255, 255, 255, 165));
         g.setStroke(new BasicStroke(1.2f));
-        g.draw(new Ellipse2D.Double(px - 24, py - 24, 48, 48));
+        g.draw(new Ellipse2D.Double(px - STONE_R, py - STONE_R,
+                STONE_R * 2.0, STONE_R * 2.0));
     }
 
     private void drawStatus(Graphics2D g) {
         String text = switch (state) {
-            case PLAYER_TURN -> "黑方行棋 · 提子 " + blackCaptures + "  ·  AI: 内置";
+            case PLAYER_TURN -> "黑方行棋 · 提子 " + blackCaptures + "  ·  AI: 强化";
             case AI_TURN -> aiThinking ? "AI 思考中…" : "白方回合";
             case GAME_OVER -> "黑 " + blackScore + "  ·  白 " + whiteScore + " + 6.5  ·  "
                     + (blackWon ? "黑胜" : "白胜");
         };
         g.setFont(Theme.regular(10));
         g.setColor(Theme.alpha(Theme.MUTED, 220));
-        Theme.drawCentered(g, text, W / 2.0, 738);
+        Theme.drawCentered(g, text, W / 2.0, 758);
     }
 
     private void drawOverlay(Graphics2D g) {

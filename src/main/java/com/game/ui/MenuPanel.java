@@ -89,7 +89,7 @@ public final class MenuPanel extends ScaledScreen {
             "7-BAG · 暂存 · 连击",
             "滑动 · 撤销 · 2048",
             "三难度 · 插旗 · 计时",
-            "三档 AI · 提示 · 悔棋",
+            "三档 AI · 强化 · 悔棋",
             "三尺寸 · 连击 · 配对",
             "8 关 · 撤销 · 三星",
             "自动开火 · 强化道具",
@@ -102,7 +102,7 @@ public final class MenuPanel extends ScaledScreen {
             "四色序列 · 逐渐加速",
             "完整规则 · 强化 AI",
             "王车易位 · 强化 AI",
-            "9×9 · 战术 AI"
+            "大棋盘 · 战术 AI"
     };
     private static final Color[] ACCENTS = {
             Theme.GREEN, Theme.ORANGE, Theme.PURPLE, Theme.YELLOW,
@@ -910,12 +910,12 @@ public final class MenuPanel extends ScaledScreen {
         g.setFont(Theme.regular(11));
         g.setColor(Theme.alpha(Theme.MUTED, 190));
         Theme.drawCentered(g,
-                "← → 切换分类  ·  键盘 1-8 进入游戏  ·  棋类游戏内置 AI  ·  最高分自动保存",
+                "← → 切换分类  ·  键盘 1-8 进入游戏  ·  棋类游戏强化 AI  ·  最高分自动保存",
                 DESIGN_WIDTH / 2.0, 752);
         g.setFont(Theme.regular(10));
         g.setColor(Theme.alpha(Theme.DIM, 205));
         Theme.drawCentered(g,
-                "JAVA SWING  ·  OFFLINE  ·  19 GAMES  ·  v3.3",
+                "JAVA SWING  ·  OFFLINE  ·  19 GAMES  ·  v3.4",
                 DESIGN_WIDTH / 2.0, 776);
     }
 }
