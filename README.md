@@ -47,6 +47,38 @@ Windows 也可以双击：
 
 > 需要 **Java 17 或更高版本**。若双击无反应，请在命令行运行上面的命令查看错误。
 
+### Windows 独立 EXE（自带运行时，无需安装 Java）
+
+`dist/windows/` 下提供两种形式：
+
+- **安装包**：`dist/windows/CasualGames-3.1.0.exe`
+  - 内置精简 Java 运行时，安装后无需单独安装 Java
+  - 默认按当前用户安装，可选安装目录，创建开始菜单和桌面快捷方式
+  - 未进行代码签名，首次运行可能出现 Windows SmartScreen 提示，选择“仍要运行”即可
+- **便携版**：`dist/windows/CasualGames/CasualGames.exe`
+  - 整个 `CasualGames` 文件夹一起复制即可运行
+  - 对应的压缩包为 `dist/windows/CasualGames-portable.zip`
+
+需要重新生成 EXE 时：
+
+```bat
+package-exe.bat
+```
+
+或使用 PowerShell：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File package-exe.ps1
+```
+
+构建需要 JDK 17+；安装包还需要 WiX 3（`candle.exe` / `light.exe`）。如果没有 WiX，可先运行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File package-exe.ps1 -DownloadWix
+```
+
+脚本会先构建 jar，再用 `jlink` 生成精简运行时，最后用 `jpackage` 生成便携版和安装包。构建过程可完全离线，WiX 仅首次下载时需要网络。
+
 ### 从源码构建
 
 需要 JDK 17+，项目不使用 Maven / Gradle / 任何第三方库。
@@ -123,7 +155,9 @@ game/
 │   ├── mines/      gomoku/      memory/    sokoban/
 │   ├── space/      flappy/      pong/      whack/
 │   └── lights/     slide/       maze/      simon/
-├── dist/           CasualGames.jar, run.bat, 说明.txt
+├── dist/           CasualGames.jar, run.bat, 说明.txt, windows/
+├── assets/         app.ico, app.png
+├── package-exe.ps1 / package-exe.bat
 ├── build.sh / build.bat
 ├── run.sh / run.bat
 └── README.md

@@ -6,3 +6,6 @@ hs_err_pid*
 .vscode/
 *.iml
 .DS_Store
+
+dist/windows/CasualGames/
+dist/windows/CasualGames-portable.zip
