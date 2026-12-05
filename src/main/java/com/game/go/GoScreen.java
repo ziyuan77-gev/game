@@ -305,6 +305,13 @@ public final class GoScreen extends ScaledScreen {
     }
 
     private void tryPlayerMove(int x, int y) {
+        if (state == State.GAME_OVER) {
+            return;
+        }
+        if (isBoardFull()) {
+            endAndScore();
+            return;
+        }
         if (board[y][x] != 0 || state != State.PLAYER_TURN) {
             return;
         }
@@ -322,6 +329,10 @@ public final class GoScreen extends ScaledScreen {
         lastY = y;
         positions.add(boardString(board));
         SoundFx.play(result.captured > 0 ? "click" : "place");
+        if (isBoardFull()) {
+            endAndScore();
+            return;
+        }
         side = WHITE;
         state = State.AI_TURN;
         startAiTurn();
@@ -339,7 +350,7 @@ public final class GoScreen extends ScaledScreen {
         lastX = lastY = -1;
         positions.add(boardString(board));
         SoundFx.play("click");
-        if (consecutivePasses >= 2) {
+        if (consecutivePasses >= 2 || isBoardFull()) {
             endAndScore();
             return;
         }
@@ -357,6 +368,10 @@ public final class GoScreen extends ScaledScreen {
 
     private void startAiTurn() {
         if (state != State.AI_TURN) return;
+        if (isBoardFull()) {
+            endAndScore();
+            return;
+        }
         aiThinking = true;
         int token = ++aiToken;
         aiStatus = "AI 思考中…";
@@ -393,6 +408,10 @@ public final class GoScreen extends ScaledScreen {
         side = BLACK;
         state = State.PLAYER_TURN;
         SoundFx.play(result.captured > 0 ? "click" : "place");
+        if (isBoardFull()) {
+            endAndScore();
+            return;
+        }
         repaint();
     }
 
@@ -893,6 +912,17 @@ public final class GoScreen extends ScaledScreen {
         aiStatus = "AI: 强化";
         SoundFx.play("click");
         repaint();
+    }
+
+    private boolean isBoardFull() {
+        for (int y = 0; y < N; y++) {
+            for (int x = 0; x < N; x++) {
+                if (board[y][x] == 0) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private void endAndScore() {

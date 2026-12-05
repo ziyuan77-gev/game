@@ -915,7 +915,7 @@ public final class MenuPanel extends ScaledScreen {
         g.setFont(Theme.regular(10));
         g.setColor(Theme.alpha(Theme.DIM, 205));
         Theme.drawCentered(g,
-                "JAVA SWING  ·  OFFLINE  ·  19 GAMES  ·  v3.7",
+                "JAVA SWING  ·  OFFLINE  ·  19 GAMES  ·  v3.7.1",
                 DESIGN_WIDTH / 2.0, 776);
     }
 }

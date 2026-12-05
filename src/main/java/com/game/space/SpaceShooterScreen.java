@@ -104,6 +104,7 @@ public final class SpaceShooterScreen extends ScaledScreen {
         double y;
         double vx;
         double vy;
+        double angle;
         double radius = 3.2;
     }
 
@@ -471,13 +472,13 @@ public final class SpaceShooterScreen extends ScaledScreen {
         fireTimer = rapid ? 0.085 : 0.19;
         double speed = 660;
         if (nowMillis < tripleUntil) {
-            shoot(playerX - 10, playerY - 15, 0, -speed);
-            shoot(playerX + 10, playerY - 15, 0, -speed);
-            shoot(playerX - 8, playerY - 8, -0.28, -speed);
-            shoot(playerX + 8, playerY - 8, 0.28, -speed);
+            shoot(playerX - 10, playerY - 15, 0, speed);
+            shoot(playerX + 10, playerY - 15, 0, speed);
+            shoot(playerX - 8, playerY - 8, -0.28, speed);
+            shoot(playerX + 8, playerY - 8, 0.28, speed);
         } else {
-            shoot(playerX - 8, playerY - 15, 0, -speed);
-            shoot(playerX + 8, playerY - 15, 0, -speed);
+            shoot(playerX - 8, playerY - 15, 0, speed);
+            shoot(playerX + 8, playerY - 15, 0, speed);
         }
         SoundFx.play("shoot");
     }
@@ -488,6 +489,7 @@ public final class SpaceShooterScreen extends ScaledScreen {
         bullet.y = y;
         bullet.vx = Math.sin(angle) * speed;
         bullet.vy = -Math.cos(angle) * speed;
+        bullet.angle = angle;
         playerBullets.add(bullet);
     }
 
@@ -965,10 +967,17 @@ public final class SpaceShooterScreen extends ScaledScreen {
 
     private void drawBullets(Graphics2D g) {
         for (PlayerBullet bullet : playerBullets) {
-            g.setColor(Theme.alpha(Theme.CYAN, 55));
-            g.fill(Theme.round(bullet.x - 4, bullet.y - 14, 8, 18, 4));
-            g.setColor(new Color(220, 250, 255));
-            g.fill(Theme.round(bullet.x - 1.5, bullet.y - 10, 3, 13, 1.5));
+            Graphics2D shot = (Graphics2D) g.create();
+            try {
+                shot.translate(bullet.x, bullet.y);
+                shot.rotate(bullet.angle);
+                shot.setColor(Theme.alpha(Theme.CYAN, 55));
+                shot.fill(Theme.round(-4, -14, 8, 18, 4));
+                shot.setColor(new Color(220, 250, 255));
+                shot.fill(Theme.round(-1.5, -10, 3, 13, 1.5));
+            } finally {
+                shot.dispose();
+            }
         }
         for (EnemyBullet bullet : enemyBullets) {
             g.setPaint(new RadialGradientPaint(
