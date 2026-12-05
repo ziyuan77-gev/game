@@ -1,6 +1,9 @@
 package com.game.ui;
 
 import com.game.ScaledScreen;
+import com.game.ai.AiSettings;
+import com.game.ai.AiSettingsDialog;
+import com.game.common.SoundFx;
 
 import javax.swing.AbstractAction;
 import javax.swing.JComponent;
@@ -10,6 +13,7 @@ import javax.swing.Timer;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Cursor;
+import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
@@ -24,11 +28,12 @@ import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
-import java.awt.geom.RoundRectangle2D;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Sixteen-game landing page. A compact four-by-four grid keeps every game one
- * click or one keyboard shortcut away.
+ * Category-based landing page for 19 games. The board-game category exposes the
+ * AI settings dialog and the shared thought/token window.
  */
 public final class MenuPanel extends ScaledScreen {
 
@@ -36,17 +41,28 @@ public final class MenuPanel extends ScaledScreen {
     public static final int DESIGN_HEIGHT = 800;
 
     private static final int CARD_W = 216;
-    private static final int CARD_H = 126;
-    private static final int GAP_X = 14;
-    private static final int GAP_Y = 12;
-    private static final int START_X = 27;
-    private static final int START_Y = 170;
+    private static final int CARD_H = 246;
+    private static final int GAP = 16;
+    private static final int CONTENT_TOP = 190;
+    private static final int CONTENT_BOTTOM = 698;
+
+    private static final String[] CATEGORY_NAMES = {"街机", "益智", "棋类", "记忆"};
+    private static final Color[] CATEGORY_COLORS = {
+            Theme.CYAN, Theme.PURPLE, Theme.PINK, Theme.YELLOW
+    };
+    private static final int[][] CATEGORY_GAMES = {
+            {0, 1, 2, 8, 9, 10, 11},
+            {3, 4, 7, 12, 13, 14},
+            {5, 16, 17, 18},
+            {6, 15}
+    };
 
     private static final String[] TITLES = {
             "贪吃蛇", "弹球", "俄罗斯方块", "2048",
             "扫雷", "五子棋", "记忆翻牌", "推箱子",
             "太空射击", "像素小鸟", "乒乓对决", "打地鼠",
-            "点灯游戏", "数字华容道", "迷宫探险", "西蒙记忆"
+            "点灯游戏", "数字华容道", "迷宫探险", "西蒙记忆",
+            "中国象棋", "国际象棋", "围棋"
     };
     private static final String[] DESCRIPTIONS = {
             "吃掉果实，别撞自己",
@@ -64,123 +80,93 @@ public final class MenuPanel extends ScaledScreen {
             "翻转灯格，全部熄灭",
             "滑动数字，拼回顺序",
             "寻找出口，收集金币",
-            "记住闪烁，复现顺序"
+            "记住闪烁，复现顺序",
+            "楚河汉界，将死对方",
+            "王车易位，将死对手",
+            "落子围地，提子争胜"
+    };
+    private static final String[] FEATURES = {
+            "经典 · 金果 · 穿墙",
+            "打砖块 · 激光 · 连击",
+            "7-BAG · 暂存 · 连击",
+            "滑动 · 撤销 · 2048",
+            "三难度 · 插旗 · 计时",
+            "三档 AI · 提示 · 悔棋",
+            "三尺寸 · 连击 · 配对",
+            "8 关 · 撤销 · 三星",
+            "自动开火 · 强化道具",
+            "一键拍翼 · 管道奖牌",
+            "AI / 双人 · 先到 7 分",
+            "60 秒 · 金鼠 · 连击",
+            "3 尺寸 · 提示 · 撤销",
+            "3 尺寸 · 可解 · 计步",
+            "随机迷宫 · 金币 · 提示",
+            "四色序列 · 逐渐加速",
+            "完整规则 · 红方先行",
+            "完整规则 · 白方先行",
+            "9×9 · 贴目 6.5"
     };
     private static final Color[] ACCENTS = {
-            Theme.GREEN,
-            Theme.ORANGE,
-            Theme.PURPLE,
-            Theme.YELLOW,
-            Theme.CYAN,
-            Theme.PINK,
-            new Color(45, 212, 191),
-            Theme.RED,
-            new Color(56, 189, 248),
-            new Color(251, 191, 36),
-            new Color(232, 121, 249),
-            new Color(163, 230, 53),
-            new Color(253, 224, 71),
-            new Color(96, 165, 250),
-            new Color(52, 211, 153),
-            new Color(192, 132, 252)
+            Theme.GREEN, Theme.ORANGE, Theme.PURPLE, Theme.YELLOW,
+            Theme.CYAN, Theme.PINK, new Color(45, 212, 191), Theme.RED,
+            new Color(56, 189, 248), new Color(251, 191, 36),
+            new Color(232, 121, 249), new Color(163, 230, 53),
+            new Color(253, 224, 71), new Color(96, 165, 250),
+            new Color(52, 211, 153), new Color(192, 132, 252),
+            new Color(248, 113, 113), new Color(96, 165, 250),
+            new Color(74, 222, 128)
     };
-    private static final String[] SHORTCUTS = {
-            "1", "2", "3", "4", "5", "6", "7", "8",
-            "9", "0", "Q", "W", "E", "R", "T", "Y"
-    };
-    private static final int[] SHORTCUT_KEYS = {
-            KeyEvent.VK_1, KeyEvent.VK_2, KeyEvent.VK_3, KeyEvent.VK_4,
-            KeyEvent.VK_5, KeyEvent.VK_6, KeyEvent.VK_7, KeyEvent.VK_8,
-            KeyEvent.VK_9, KeyEvent.VK_0, KeyEvent.VK_Q, KeyEvent.VK_W,
-            KeyEvent.VK_E, KeyEvent.VK_R, KeyEvent.VK_T, KeyEvent.VK_Y
-    };
-    private static final RoundRectangle2D.Double[] CARDS = new RoundRectangle2D.Double[16];
 
-    static {
-        for (int i = 0; i < CARDS.length; i++) {
-            int col = i % 4;
-            int row = i / 4;
-            CARDS[i] = Theme.round(
-                    START_X + col * (CARD_W + GAP_X),
-                    START_Y + row * (CARD_H + GAP_Y),
-                    CARD_W, CARD_H, 18);
+    private static final class Slot {
+        final int gameIndex;
+        final int number;
+        final Rectangle2D.Double rect;
+
+        Slot(int gameIndex, int number, Rectangle2D.Double rect) {
+            this.gameIndex = gameIndex;
+            this.number = number;
+            this.rect = rect;
         }
     }
 
     private final Runnable[] actions;
     private final Timer animation;
-    private int hovered = -1;
-    private int pressed = -1;
+    private final List<Slot> slots = new ArrayList<>();
+    private int category = 2;
+    private int hoverCategory = -1;
+    private int hoverCard = -1;
+    private int pressedCard = -1;
+    private boolean hoverSettings;
 
     public MenuPanel(Runnable... actions) {
         super(DESIGN_WIDTH, DESIGN_HEIGHT);
-        if (actions.length < CARDS.length) {
-            throw new IllegalArgumentException("MenuPanel needs " + CARDS.length + " actions");
+        if (actions.length < TITLES.length) {
+            throw new IllegalArgumentException("MenuPanel needs " + TITLES.length + " actions");
         }
         this.actions = actions;
         this.animation = new Timer(33, event -> repaint());
         this.animation.setCoalesce(true);
-
-        MouseAdapter mouse = new MouseAdapter() {
-            @Override
-            public void mouseMoved(MouseEvent event) {
-                updateHover(event);
-            }
-
-            @Override
-            public void mouseDragged(MouseEvent event) {
-                updateHover(event);
-            }
-
-            @Override
-            public void mouseExited(MouseEvent event) {
-                if (hovered != -1) {
-                    hovered = -1;
-                    setCursor(Cursor.getDefaultCursor());
-                    repaint();
-                }
-            }
-
-            @Override
-            public void mousePressed(MouseEvent event) {
-                requestFocusInWindow();
-                pressed = cardAt(toDesign(event.getPoint()));
-                hovered = pressed;
-                repaint();
-            }
-
-            @Override
-            public void mouseReleased(MouseEvent event) {
-                int releasedOver = cardAt(toDesign(event.getPoint()));
-                int clicked = pressed;
-                pressed = -1;
-                if (clicked >= 0 && clicked == releasedOver) {
-                    launch(clicked);
-                }
-                updateHover(event);
-                repaint();
-            }
-        };
-        addMouseListener(mouse);
-        addMouseMotionListener(mouse);
-
-        for (int i = 0; i < CARDS.length; i++) {
-            final int index = i;
-            installShortcut(shortcutKey(i), "menu-" + i, () -> launch(index));
+        rebuildSlots();
+        installMouse();
+        for (int i = 0; i < 8; i++) {
+            final int slot = i;
+            bind(KeyEvent.VK_1 + i, "menu-slot-" + i, () -> launchSlot(slot));
         }
-    }
-
-    private int shortcutKey(int index) {
-        return SHORTCUT_KEYS[index];
+        bind(KeyEvent.VK_LEFT, "prev-category", () -> setCategory(category - 1));
+        bind(KeyEvent.VK_RIGHT, "next-category", () -> setCategory(category + 1));
+        bind(KeyEvent.VK_A, "ai-settings", this::openAiSettings);
     }
 
     @Override
     public void activate() {
         animation.start();
-        hovered = -1;
-        pressed = -1;
+        hoverCategory = -1;
+        hoverCard = -1;
+        pressedCard = -1;
+        hoverSettings = false;
         setCursor(Cursor.getDefaultCursor());
         SwingUtilities.invokeLater(this::requestFocusInWindow);
+        rebuildSlots();
         repaint();
     }
 
@@ -189,7 +175,7 @@ public final class MenuPanel extends ScaledScreen {
         animation.stop();
     }
 
-    private void installShortcut(int keyCode, String name, Runnable action) {
+    private void bind(int keyCode, String name, Runnable action) {
         getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
                 .put(KeyStroke.getKeyStroke(keyCode, 0), name);
         getActionMap().put(name, new AbstractAction() {
@@ -202,31 +188,143 @@ public final class MenuPanel extends ScaledScreen {
         });
     }
 
+    private void installMouse() {
+        MouseAdapter mouse = new MouseAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent event) {
+                updateHover(event);
+            }
+
+            @Override
+            public void mouseExited(MouseEvent event) {
+                hoverCard = -1;
+                hoverCategory = -1;
+                hoverSettings = false;
+                setCursor(Cursor.getDefaultCursor());
+                repaint();
+            }
+
+            @Override
+            public void mousePressed(MouseEvent event) {
+                requestFocusInWindow();
+                Point2D point = toDesign(event.getPoint());
+                if (settingsRect().contains(point)) {
+                    openAiSettings();
+                    return;
+                }
+                int tab = categoryAt(point);
+                if (tab >= 0) {
+                    setCategory(tab);
+                    return;
+                }
+                pressedCard = cardAt(point);
+                hoverCard = pressedCard;
+                repaint();
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent event) {
+                Point2D point = toDesign(event.getPoint());
+                int released = cardAt(point);
+                int clicked = pressedCard;
+                pressedCard = -1;
+                if (clicked >= 0 && clicked == released) {
+                    launchSlot(clicked);
+                }
+                updateHover(event);
+                repaint();
+            }
+        };
+        addMouseListener(mouse);
+        addMouseMotionListener(mouse);
+    }
+
     private void updateHover(MouseEvent event) {
-        int card = cardAt(toDesign(event.getPoint()));
-        if (card != hovered) {
-            hovered = card;
-            setCursor(card >= 0
+        Point2D point = toDesign(event.getPoint());
+        boolean settings = settingsRect().contains(point);
+        int tab = settings ? -1 : categoryAt(point);
+        int card = settings || tab >= 0 ? -1 : cardAt(point);
+        if (settings != hoverSettings || tab != hoverCategory || card != hoverCard) {
+            hoverSettings = settings;
+            hoverCategory = tab;
+            hoverCard = card;
+            setCursor(settings || tab >= 0 || card >= 0
                     ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
                     : Cursor.getDefaultCursor());
             repaint();
         }
     }
 
-    private int cardAt(Point2D point) {
-        for (int i = 0; i < CARDS.length; i++) {
-            if (CARDS[i].contains(point)) {
+    private Rectangle2D.Double settingsRect() {
+        return new Rectangle2D.Double(814, 22, 116, 36);
+    }
+
+    private int categoryAt(Point2D point) {
+        if (point.getY() < 128 || point.getY() > 160) {
+            return -1;
+        }
+        double total = CATEGORY_NAMES.length * 104.0 + (CATEGORY_NAMES.length - 1) * 10;
+        double start = (DESIGN_WIDTH - total) / 2;
+        for (int i = 0; i < CATEGORY_NAMES.length; i++) {
+            double x = start + i * 114;
+            if (point.getX() >= x && point.getX() <= x + 104) {
                 return i;
             }
         }
         return -1;
     }
 
-    private void launch(int index) {
-        if (!isShowing() || index < 0 || index >= CARDS.length) {
+    private int cardAt(Point2D point) {
+        for (int i = 0; i < slots.size(); i++) {
+            if (slots.get(i).rect.contains(point)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void setCategory(int newCategory) {
+        int count = CATEGORY_NAMES.length;
+        category = ((newCategory % count) + count) % count;
+        hoverCard = -1;
+        pressedCard = -1;
+        rebuildSlots();
+        SoundFx.play("click");
+        repaint();
+    }
+
+    private void rebuildSlots() {
+        slots.clear();
+        int[] games = CATEGORY_GAMES[category];
+        int count = games.length;
+        int rows = (count + 3) / 4;
+        double rowGap = GAP;
+        double firstY = rows == 1
+                ? CONTENT_TOP + (CONTENT_BOTTOM - CONTENT_TOP - CARD_H) / 2.0
+                : CONTENT_TOP;
+        for (int row = 0; row < rows; row++) {
+            int inRow = Math.min(4, count - row * 4);
+            double total = inRow * CARD_W + (inRow - 1) * GAP;
+            double startX = (DESIGN_WIDTH - total) / 2.0;
+            double y = firstY + row * (CARD_H + rowGap);
+            for (int i = 0; i < inRow; i++) {
+                int game = games[row * 4 + i];
+                slots.add(new Slot(game, row * 4 + i + 1,
+                        new Rectangle2D.Double(startX + i * (CARD_W + GAP), y, CARD_W, CARD_H)));
+            }
+        }
+    }
+
+    private void launchSlot(int slotIndex) {
+        if (!isShowing() || slotIndex < 0 || slotIndex >= slots.size()) {
             return;
         }
-        actions[index].run();
+        actions[slots.get(slotIndex).gameIndex].run();
+    }
+
+    private void openAiSettings() {
+        AiSettingsDialog.show(this);
+        repaint();
     }
 
     @Override
@@ -234,41 +332,39 @@ public final class MenuPanel extends ScaledScreen {
         Theme.background(g, width, height);
         drawAmbient(g, now);
         drawHeader(g);
-        for (int i = 0; i < CARDS.length; i++) {
-            drawCard(g, now, i);
+        drawCategoryTabs(g);
+        for (int i = 0; i < slots.size(); i++) {
+            drawCard(g, now, i, slots.get(i));
         }
         drawFooter(g);
     }
 
     private void drawAmbient(Graphics2D g, long now) {
-        double seconds = now / 1_000_000_000.0;
-        glow(g, 130 + Math.sin(seconds * 0.2) * 20,
-                160 + Math.cos(seconds * 0.17) * 15, 210, Theme.GREEN, 18);
-        glow(g, 830 + Math.cos(seconds * 0.16) * 20,
-                200 + Math.sin(seconds * 0.22) * 15, 220, Theme.CYAN, 16);
-        glow(g, 180 + Math.sin(seconds * 0.13) * 30,
-                690 + Math.cos(seconds * 0.19) * 12, 230, Theme.PURPLE, 12);
-        glow(g, 780 + Math.sin(seconds * 0.18) * 25,
-                660 + Math.sin(seconds * 0.14) * 20, 240, Theme.ORANGE, 11);
-
-        g.setColor(Theme.alpha(Theme.CYAN, 11));
+        double s = now / 1_000_000_000.0;
+        glow(g, 130 + Math.sin(s * 0.2) * 20, 160 + Math.cos(s * 0.17) * 15,
+                210, Theme.GREEN, 18);
+        glow(g, 830 + Math.cos(s * 0.16) * 20, 200 + Math.sin(s * 0.22) * 15,
+                220, Theme.CYAN, 16);
+        glow(g, 180 + Math.sin(s * 0.13) * 30, 690 + Math.cos(s * 0.19) * 12,
+                230, Theme.PURPLE, 12);
+        glow(g, 780 + Math.sin(s * 0.18) * 25, 660 + Math.sin(s * 0.14) * 20,
+                240, Theme.ORANGE, 11);
+        g.setColor(Theme.alpha(Theme.CYAN, 10));
         g.setStroke(new BasicStroke(1f));
-        g.draw(new Ellipse2D.Double(70, 104, 820, 640));
-
-        for (int i = 0; i < 20; i++) {
-            double phase = i * 1.37 + seconds * (0.08 + (i % 4) * 0.02);
+        g.draw(new Ellipse2D.Double(80, 110, 800, 620));
+        for (int i = 0; i < 18; i++) {
+            double phase = i * 1.37 + s * (0.08 + (i % 4) * 0.02);
             double x = 40 + ((i * 149) % 880) + Math.sin(phase) * 14;
             double y = 50 + ((i * 89) % 700) + Math.cos(phase * 0.8) * 12;
             int alpha = 18 + (i % 3) * 10;
-            g.setColor(i % 2 == 0 ? Theme.alpha(Theme.GREEN, alpha) : Theme.alpha(Theme.CYAN, alpha));
+            g.setColor(i % 2 == 0 ? Theme.alpha(Theme.GREEN, alpha)
+                    : Theme.alpha(Theme.CYAN, alpha));
             g.fill(Theme.circle(x, y, 1.3 + (i % 3) * 0.4));
         }
     }
 
     private void glow(Graphics2D g, double x, double y, double radius, Color color, int alpha) {
-        Paint paint = new RadialGradientPaint(
-                new Point2D.Double(x, y),
-                (float) radius,
+        Paint paint = new RadialGradientPaint(new Point2D.Double(x, y), (float) radius,
                 new float[]{0f, 1f},
                 new Color[]{Theme.alpha(color, alpha), Theme.alpha(color, 0)});
         g.setPaint(paint);
@@ -276,49 +372,85 @@ public final class MenuPanel extends ScaledScreen {
     }
 
     private void drawHeader(Graphics2D g) {
-        String tag = "JAVA  ·  SWING  ·  16 款小游戏合集";
+        String tag = "JAVA  ·  SWING  ·  19 款小游戏合集";
         g.setFont(Theme.regular(11));
         FontMetrics tagMetrics = g.getFontMetrics();
         double tagWidth = tagMetrics.stringWidth(tag) + 34;
         double tagX = (DESIGN_WIDTH - tagWidth) / 2.0;
-        Shape tagShape = Theme.round(tagX, 28, tagWidth, 25, 12.5);
+        Shape tagShape = Theme.round(tagX, 18, tagWidth, 25, 12.5);
         g.setColor(Theme.alpha(Theme.PANEL, 170));
         g.fill(tagShape);
         g.setColor(Theme.alpha(Theme.TEXT, 28));
-        g.setStroke(new BasicStroke(1f));
         g.draw(tagShape);
         g.setColor(Theme.alpha(Theme.MUTED, 225));
-        Theme.drawCentered(g, tag, DESIGN_WIDTH / 2.0, 45.5);
+        Theme.drawCentered(g, tag, DESIGN_WIDTH / 2.0, 35.5);
 
         String title = "休闲小游戏";
-        g.setFont(Theme.bold(42));
-        FontMetrics titleMetrics = g.getFontMetrics();
-        double titleWidth = titleMetrics.stringWidth(title);
-        double titleX = (DESIGN_WIDTH - titleWidth) / 2.0;
+        g.setFont(Theme.bold(40));
+        FontMetrics metrics = g.getFontMetrics();
+        double tw = metrics.stringWidth(title);
+        double tx = (DESIGN_WIDTH - tw) / 2.0;
         g.setColor(Theme.alpha(Color.BLACK, 125));
-        g.drawString(title, (float) titleX + 2, 105 + 3);
-        g.setPaint(new GradientPaint(
-                (float) titleX, 66, Theme.GREEN,
-                (float) (titleX + titleWidth), 108, Theme.CYAN));
-        g.drawString(title, (float) titleX, 105);
+        g.drawString(title, (float) tx + 2, 92 + 3);
+        g.setPaint(new GradientPaint((float) tx, 58, Theme.GREEN,
+                (float) (tx + tw), 94, Theme.CYAN));
+        g.drawString(title, (float) tx, 92);
 
-        g.setFont(Theme.regular(14));
+        g.setFont(Theme.regular(13));
         g.setColor(Theme.alpha(Theme.MUTED, 235));
-        Theme.drawCentered(g, "十六款经典小游戏  ·  总有一款适合你", DESIGN_WIDTH / 2.0, 132);
+        Theme.drawCentered(g, "街机 · 益智 · 棋类 · 记忆  |  十九款游戏随时开玩",
+                DESIGN_WIDTH / 2.0, 116);
 
-        g.setColor(Theme.alpha(Theme.GREEN, 170));
-        g.fill(Theme.round(DESIGN_WIDTH / 2.0 - 28, 144, 56, 3, 1.5));
+        Shape settings = settingsRect();
+        g.setColor(Theme.alpha(hoverSettings ? Theme.CYAN : Theme.PANEL,
+                hoverSettings ? 45 : 175));
+        g.fill(settings);
+        g.setColor(Theme.alpha(Theme.CYAN, hoverSettings ? 150 : 55));
+        g.setStroke(new BasicStroke(1f));
+        g.draw(settings);
+        g.setFont(Theme.bold(11));
+        g.setColor(Theme.CYAN);
+        Theme.drawCentered(g, "AI 设置", 872, 44);
+        g.setFont(Theme.regular(8));
+        g.setColor(Theme.alpha(Theme.MUTED, 190));
+        Theme.drawRight(g, AiSettings.statusLabel(), 928, 74);
     }
 
-    private void drawCard(Graphics2D g, long now, int index) {
-        RoundRectangle2D.Double base = CARDS[index];
-        Color accent = ACCENTS[index];
-        boolean hover = hovered == index;
-        boolean down = pressed == index;
-        double lift = hover ? -4 : 0;
-        if (down) {
-            lift = 2;
+    private void drawCategoryTabs(Graphics2D g) {
+        double total = CATEGORY_NAMES.length * 104.0 + (CATEGORY_NAMES.length - 1) * 10;
+        double start = (DESIGN_WIDTH - total) / 2;
+        for (int i = 0; i < CATEGORY_NAMES.length; i++) {
+            Color color = CATEGORY_COLORS[i];
+            boolean active = i == category;
+            boolean hover = i == hoverCategory;
+            double x = start + i * 114;
+            Shape tab = Theme.round(x, 128, 104, 32, 11);
+            g.setColor(Theme.alpha(active ? color : Theme.PANEL,
+                    active ? 45 : hover ? 210 : 160));
+            g.fill(tab);
+            g.setColor(Theme.alpha(color, active ? 160 : hover ? 105 : 35));
+            g.setStroke(new BasicStroke(active ? 1.5f : 1f));
+            g.draw(tab);
+            g.setFont(active ? Theme.bold(12) : Theme.regular(11));
+            g.setColor(active ? color : hover ? Theme.TEXT
+                    : Theme.alpha(Theme.MUTED, 225));
+            int count = CATEGORY_GAMES[i].length;
+            Theme.drawCentered(g, CATEGORY_NAMES[i] + " " + count, x + 52, 149);
+            if (active) {
+                g.setColor(color);
+                g.fill(Theme.round(x + 30, 162, 44, 2, 1));
+            }
         }
+    }
+
+    private void drawCard(Graphics2D g, long now, int slotIndex, Slot slot) {
+        int game = slot.gameIndex;
+        Color accent = ACCENTS[game];
+        boolean hover = hoverCard == slotIndex;
+        boolean down = pressedCard == slotIndex;
+        Rectangle2D.Double base = slot.rect;
+        double lift = hover ? -4 : 0;
+        if (down) lift = 2;
         double x = base.x;
         double y = base.y + lift;
         double w = base.width;
@@ -327,65 +459,77 @@ public final class MenuPanel extends ScaledScreen {
         if (hover) {
             g.setPaint(new RadialGradientPaint(
                     new Point2D.Double(x + w / 2, y + h / 2),
-                    (float) (w * 0.8),
+                    (float) (w * 0.82),
                     new float[]{0f, 1f},
                     new Color[]{Theme.alpha(accent, 34), Theme.alpha(accent, 0)}));
             g.fill(new Ellipse2D.Double(x - w * 0.25, y - h * 0.4, w * 1.5, h * 1.8));
         }
-
         g.setColor(new Color(0, 0, 0, 88));
-        g.fill(Theme.round(x, y + 7, w, h, 18));
-        Shape card = Theme.round(x, y, w, h, 18);
-        g.setPaint(new GradientPaint(
-                (float) x, (float) y, Theme.mix(Theme.PANEL, accent, 0.025),
+        g.fill(Theme.round(x, y + 8, w, h, 20));
+        Shape card = Theme.round(x, y, w, h, 20);
+        g.setPaint(new GradientPaint((float) x, (float) y,
+                Theme.mix(Theme.PANEL, accent, 0.025),
                 (float) x, (float) (y + h), Theme.PANEL_ALT));
         g.fill(card);
         g.setColor(Theme.alpha(accent, hover ? 165 : 48));
         g.setStroke(new BasicStroke(hover ? 1.6f : 1.1f));
         g.draw(card);
         g.setColor(new Color(255, 255, 255, hover ? 20 : 10));
-        g.draw(Theme.round(x + 1, y + 1, w - 2, h - 2, 17));
+        g.draw(Theme.round(x + 1, y + 1, w - 2, h - 2, 19));
 
-        double iconX = x + 10;
-        double iconY = y + 10;
+        double iconX = x + 14;
+        double iconY = y + 14;
         double iconSize = 72;
         drawIconBase(g, iconX, iconY, iconSize, accent, hover);
-        drawIcon(g, index, iconX, iconY, iconSize, accent, now);
+        drawIcon(g, game, iconX, iconY, iconSize, accent, now);
 
-        g.setFont(Theme.bold(15.5f));
+        g.setFont(Theme.bold(17));
         g.setColor(Theme.TEXT);
-        g.drawString(TITLES[index], (float) (x + 92), (float) (y + 34));
+        g.drawString(TITLES[game], (float) (x + 100), (float) (y + 42));
 
         g.setFont(Theme.regular(9.5f));
         g.setColor(Theme.alpha(Theme.MUTED, 230));
-        g.drawString(DESCRIPTIONS[index], (float) (x + 92), (float) (y + 53));
+        g.drawString(DESCRIPTIONS[game], (float) (x + 100), (float) (y + 64));
 
-        Shape keycap = Theme.round(x + 10, y + 91, 24, 22, 6);
-        g.setColor(Theme.alpha(accent, hover ? 48 : 25));
+        if (game >= 16) {
+            g.setFont(Theme.bold(8));
+            g.setColor(Theme.alpha(accent, 220));
+            Theme.drawRight(g, "NEW", x + w - 12, y + 16);
+        }
+
+        Theme.hLine(g, x + 14, x + w - 14, y + 84, Theme.alpha(Theme.TEXT, 20), 1f);
+        g.setFont(Theme.regular(10));
+        g.setColor(Theme.alpha(accent, 205));
+        g.drawString(FEATURES[game], (float) (x + 14), (float) (y + 110));
+        g.setFont(Theme.regular(9));
+        g.setColor(Theme.alpha(Theme.DIM, 230));
+        g.drawString("键盘 " + slot.number + " 快速开始  ·  点击进入",
+                (float) (x + 14), (float) (y + 130));
+
+        Shape button = Theme.round(x + 14, y + 180, w - 28, 42, 12);
+        g.setColor(Theme.alpha(accent, hover ? 55 : 25));
+        g.fill(button);
+        g.setColor(Theme.alpha(accent, hover ? 150 : 70));
+        g.setStroke(new BasicStroke(1.1f));
+        g.draw(button);
+        Shape keycap = Theme.round(x + 22, y + 188, 24, 26, 7);
+        g.setColor(Theme.alpha(accent, hover ? 50 : 28));
         g.fill(keycap);
-        g.setColor(Theme.alpha(accent, hover ? 160 : 85));
-        g.setStroke(new BasicStroke(1f));
+        g.setColor(Theme.alpha(accent, hover ? 170 : 95));
         g.draw(keycap);
-        g.setFont(Theme.bold(10));
-        g.setColor(accent);
-        Theme.drawCentered(g, SHORTCUTS[index], x + 22, y + 106);
-
         g.setFont(Theme.bold(11));
         g.setColor(accent);
-        g.drawString("开始 →", (float) (x + 43), (float) (y + 107));
-
-        if (index >= 8) {
-            g.setFont(Theme.bold(8));
-            g.setColor(Theme.alpha(accent, 140));
-            Theme.drawRight(g, "NEW", x + w - 12, y + 24);
-        }
+        Theme.drawCentered(g, String.valueOf(slot.number), x + 34, y + 206);
+        g.setFont(Theme.bold(13));
+        g.setColor(accent);
+        Theme.drawCentered(g, "开始游戏", x + w / 2.0 + 4, y + 207);
+        g.drawString("→", (float) (x + w - 34 + (hover ? 2 : 0)), (float) (y + 207));
     }
 
     private void drawIconBase(Graphics2D g, double x, double y, double size,
                               Color accent, boolean hover) {
         Shape tile = Theme.round(x, y, size, size, 15);
-        g.setPaint(new GradientPaint(
-                (float) x, (float) y, new Color(12, 18, 28),
+        g.setPaint(new GradientPaint((float) x, (float) y, new Color(12, 18, 28),
                 (float) x, (float) (y + size), new Color(18, 27, 37)));
         g.fill(tile);
         g.setPaint(new RadialGradientPaint(
@@ -683,7 +827,7 @@ public final class MenuPanel extends ScaledScreen {
                     p.setColor(Theme.YELLOW);
                     p.fill(Theme.circle(x + 38, y + 34, 2));
                 }
-                default -> { // simon
+                case 15 -> { // simon
                     p.setColor(Theme.GREEN);
                     p.fill(Theme.round(x + 12, y + 12, 23, 23, 6));
                     p.setColor(Theme.RED);
@@ -697,6 +841,59 @@ public final class MenuPanel extends ScaledScreen {
                     p.setColor(Theme.TEXT);
                     p.setFont(Theme.bold(8));
                     Theme.drawCentered(p, "SIMON", cx, cy + 3);
+                }
+                case 16 -> { // xiangqi
+                    p.setColor(new Color(255, 255, 255, 14));
+                    p.fill(Theme.round(x + 12, y + 10, 48, 52, 5));
+                    p.setColor(new Color(251, 191, 36, 80));
+                    p.setStroke(new BasicStroke(1f));
+                    for (int i = 0; i < 5; i++) {
+                        p.drawLine((int) x + 14, (int) y + 16 + i * 10,
+                                (int) x + 58, (int) y + 16 + i * 10);
+                        p.drawLine((int) x + 14 + i * 11, (int) y + 16,
+                                (int) x + 14 + i * 11, (int) y + 56);
+                    }
+                    p.setColor(new Color(238, 222, 184));
+                    p.fill(Theme.circle(x + 27, y + 30, 10));
+                    p.fill(Theme.circle(x + 47, y + 44, 10));
+                    p.setFont(Theme.bold(10));
+                    p.setColor(new Color(160, 24, 24));
+                    Theme.drawCentered(p, "帅", x + 27, y + 34);
+                    p.setColor(new Color(24, 24, 24));
+                    Theme.drawCentered(p, "将", x + 47, y + 48);
+                }
+                case 17 -> { // chess
+                    for (int row = 0; row < 4; row++) {
+                        for (int col = 0; col < 4; col++) {
+                            p.setColor((row + col) % 2 == 0
+                                    ? new Color(207, 193, 166) : new Color(73, 94, 89));
+                            p.fillRect((int) x + 12 + col * 12, (int) y + 12 + row * 12, 12, 12);
+                        }
+                    }
+                    p.setFont(new Font("Segoe UI Symbol", Font.PLAIN, 22));
+                    p.setColor(new Color(250, 247, 238));
+                    Theme.drawCentered(p, "♔", x + 28, y + 40);
+                    p.setColor(new Color(22, 28, 37));
+                    Theme.drawCentered(p, "♞", x + 47, y + 50);
+                }
+                default -> { // go
+                    p.setColor(new Color(251, 191, 36, 80));
+                    p.setStroke(new BasicStroke(1f));
+                    for (int i = 0; i < 5; i++) {
+                        p.drawLine((int) x + 14, (int) y + 14 + i * 11,
+                                (int) x + 58, (int) y + 14 + i * 11);
+                        p.drawLine((int) x + 14 + i * 11, (int) y + 14,
+                                (int) x + 14 + i * 11, (int) y + 58);
+                    }
+                    p.setColor(new Color(20, 24, 30));
+                    p.fill(Theme.circle(x + 25, y + 36, 8));
+                    p.fill(Theme.circle(x + 47, y + 25, 8));
+                    p.setColor(new Color(240, 244, 248));
+                    p.fill(Theme.circle(x + 36, y + 47, 8));
+                    p.setColor(new Color(90, 100, 115));
+                    p.setStroke(new BasicStroke(1f));
+                    p.draw(Theme.circle(x + 25, y + 36, 8));
+                    p.draw(Theme.circle(x + 47, y + 25, 8));
                 }
             }
         } finally {
@@ -747,13 +944,12 @@ public final class MenuPanel extends ScaledScreen {
         g.setFont(Theme.regular(11));
         g.setColor(Theme.alpha(Theme.MUTED, 190));
         Theme.drawCentered(g,
-                "最高分自动保存  ·  键盘 1-9 / 0 / QWERTY 快速开始  ·  游戏中按 Esc 返回菜单",
-                DESIGN_WIDTH / 2.0, 750);
-
+                "← → 切换分类  ·  键盘 1-8 进入游戏  ·  棋类游戏支持 DeepSeek / 内置 AI  ·  最高分自动保存",
+                DESIGN_WIDTH / 2.0, 752);
         g.setFont(Theme.regular(10));
         g.setColor(Theme.alpha(Theme.DIM, 205));
         Theme.drawCentered(g,
-                "JAVA SWING  ·  OFFLINE  ·  SIXTEEN MINI GAMES  ·  v3.1",
-                DESIGN_WIDTH / 2.0, 774);
+                "JAVA SWING  ·  OFFLINE  ·  19 GAMES  ·  v3.2",
+                DESIGN_WIDTH / 2.0, 776);
     }
 }

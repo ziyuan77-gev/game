@@ -1,6 +1,8 @@
 package com.game;
 
+import com.game.chess.ChessScreen;
 import com.game.flappy.FlappyScreen;
+import com.game.go.GoScreen;
 import com.game.gomoku.GomokuScreen;
 import com.game.lights.LightsOutScreen;
 import com.game.maze.MazeScreen;
@@ -18,6 +20,7 @@ import com.game.tetris.TetrisScreen;
 import com.game.ui.MenuPanel;
 import com.game.whack.WhackScreen;
 import com.game.ui.Theme;
+import com.game.xiangqi.XiangqiScreen;
 
 import javax.swing.JFrame;
 import javax.swing.JPanel;
@@ -49,6 +52,9 @@ public final class AppFrame extends JFrame {
     private static final String CARD_SLIDE = "slide";
     private static final String CARD_MAZE = "maze";
     private static final String CARD_SIMON = "simon";
+    private static final String CARD_XIANGQI = "xiangqi";
+    private static final String CARD_CHESS = "chess";
+    private static final String CARD_GO = "go";
 
     private final CardLayout cards = new CardLayout();
     private final JPanel deck = new JPanel(cards);
@@ -69,11 +75,14 @@ public final class AppFrame extends JFrame {
     private final SlidingPuzzleScreen slide;
     private final MazeScreen maze;
     private final SimonScreen simon;
+    private final XiangqiScreen xiangqi;
+    private final ChessScreen chess;
+    private final GoScreen go;
 
     private Screen current;
 
     public AppFrame() {
-        super("休闲小游戏  ·  16 款经典合集");
+        super("休闲小游戏  ·  19 款经典合集");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setMinimumSize(new Dimension(820, 700));
         setSize(1000, 830);
@@ -96,6 +105,9 @@ public final class AppFrame extends JFrame {
         slide = new SlidingPuzzleScreen(this::showMenu);
         maze = new MazeScreen(this::showMenu);
         simon = new SimonScreen(this::showMenu);
+        xiangqi = new XiangqiScreen(this::showMenu);
+        chess = new ChessScreen(this::showMenu);
+        go = new GoScreen(this::showMenu);
 
         menu = new MenuPanel(
                 this::showSnake,
@@ -113,7 +125,10 @@ public final class AppFrame extends JFrame {
                 this::showLights,
                 this::showSlide,
                 this::showMaze,
-                this::showSimon);
+                this::showSimon,
+                this::showXiangqi,
+                this::showChess,
+                this::showGo);
 
         deck.setBackground(Theme.BG_TOP);
         deck.setOpaque(true);
@@ -134,6 +149,9 @@ public final class AppFrame extends JFrame {
         deck.add(slide, CARD_SLIDE);
         deck.add(maze, CARD_MAZE);
         deck.add(simon, CARD_SIMON);
+        deck.add(xiangqi, CARD_XIANGQI);
+        deck.add(chess, CARD_CHESS);
+        deck.add(go, CARD_GO);
         setContentPane(deck);
 
         addWindowListener(new WindowAdapter() {
@@ -214,6 +232,18 @@ public final class AppFrame extends JFrame {
 
     private void showSimon() {
         switchTo(simon, CARD_SIMON);
+    }
+
+    private void showXiangqi() {
+        switchTo(xiangqi, CARD_XIANGQI);
+    }
+
+    private void showChess() {
+        switchTo(chess, CARD_CHESS);
+    }
+
+    private void showGo() {
+        switchTo(go, CARD_GO);
     }
 
     private void switchTo(Screen screen, String card) {

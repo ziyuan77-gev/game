@@ -1,6 +1,11 @@
 package com.game.gomoku;
 
 import com.game.ScaledScreen;
+import com.game.ai.AiSettings;
+import com.game.ai.AiSettingsDialog;
+import com.game.ai.AiTask;
+import com.game.ai.AiThoughtWindow;
+import com.game.ai.DeepSeekClient;
 import com.game.common.HighScores;
 import com.game.common.SoundFx;
 import com.game.ui.Theme;
@@ -97,6 +102,7 @@ public final class GomokuScreen extends ScaledScreen {
     private long hintUntil;
     private int hoverCol = -1;
     private int hoverRow = -1;
+    private int aiToken;
     private int lastCol = -1;
     private int lastRow = -1;
 
@@ -124,6 +130,7 @@ public final class GomokuScreen extends ScaledScreen {
 
     @Override
     public void deactivate() {
+        aiToken++;
         aiTimer.stop();
         frameTimer.stop();
     }
@@ -132,6 +139,8 @@ public final class GomokuScreen extends ScaledScreen {
         bind(KeyEvent.VK_R, "restart", this::newGame);
         bind(KeyEvent.VK_U, "undo", this::undo);
         bind(KeyEvent.VK_H, "hint", this::showHint);
+        bind(KeyEvent.VK_A, "ai-settings", this::openAiSettings);
+        bind(KeyEvent.VK_T, "thought-window", () -> AiThoughtWindow.showWindow(this));
         bind(KeyEvent.VK_1, "ai-easy", () -> setAiLevel(1));
         bind(KeyEvent.VK_2, "ai-normal", () -> setAiLevel(2));
         bind(KeyEvent.VK_3, "ai-hard", () -> setAiLevel(3));
@@ -252,6 +261,7 @@ public final class GomokuScreen extends ScaledScreen {
     }
 
     private void newGame() {
+        aiToken++;
         aiTimer.stop();
         for (int y = 0; y < SIZE; y++) {
             for (int x = 0; x < SIZE; x++) {
@@ -315,6 +325,38 @@ public final class GomokuScreen extends ScaledScreen {
         if (state != State.AI_THINKING) {
             return;
         }
+        int token = ++aiToken;
+        if (AiSettings.isDeepSeekReady()) {
+            String boardText = boardText();
+            List<String> legal = legalMoveStrings();
+            String notes = "Go-moku (five in a row) on 15x15. X is black (player), "
+                    + "O is white (AI), '.' empty. Files A-O left to right; ranks "
+                    + "1-15 top to bottom. White must choose an empty point.";
+            AiThoughtWindow.begin("五子棋 15×15", "白方", boardText, legal.size(),
+                    AiSettings.getModel(), AiSettings.thinkingLabel());
+            AiTask.run(
+                    () -> DeepSeekClient.chooseMoveDetailed("Gomoku (15x15)",
+                            boardText, "White", notes, legal),
+                    result -> {
+                        AiThoughtWindow.finish(result);
+                        applyDeepSeekMove(token, result.move);
+                    },
+                    error -> {
+                        AiThoughtWindow.fail("五子棋", error);
+                        if (token != aiToken || state != State.AI_THINKING) {
+                            return;
+                        }
+                        applyBuiltinMove(token);
+                    });
+            return;
+        }
+        applyBuiltinMove(token);
+    }
+
+    private void applyBuiltinMove(int token) {
+        if (token != aiToken || state != State.AI_THINKING) {
+            return;
+        }
         int[] move = chooseAiMove();
         if (move == null) {
             state = State.DRAW;
@@ -324,6 +366,68 @@ public final class GomokuScreen extends ScaledScreen {
         SoundFx.play("place");
         play(move[0], move[1], WHITE);
         repaint();
+    }
+
+    private void applyDeepSeekMove(int token, String text) {
+        if (token != aiToken || state != State.AI_THINKING) {
+            return;
+        }
+        int[] move = parseCoordinate(text);
+        if (move == null || board[move[1]][move[0]] != 0) {
+            applyBuiltinMove(token);
+            return;
+        }
+        SoundFx.play("place");
+        play(move[0], move[1], WHITE);
+        repaint();
+    }
+
+    private void openAiSettings() {
+        AiSettingsDialog.show(this);
+        repaint();
+    }
+
+    private String boardText() {
+        StringBuilder out = new StringBuilder();
+        for (int y = 0; y < SIZE; y++) {
+            for (int x = 0; x < SIZE; x++) {
+                out.append(board[y][x] == BLACK ? 'X'
+                        : board[y][x] == WHITE ? 'O' : '.');
+            }
+            out.append('\n');
+        }
+        return out.toString();
+    }
+
+    private List<String> legalMoveStrings() {
+        List<String> moves = new ArrayList<>();
+        for (int y = 0; y < SIZE; y++) {
+            for (int x = 0; x < SIZE; x++) {
+                if (board[y][x] == 0) {
+                    moves.add("" + (char) ('A' + x) + (y + 1));
+                }
+            }
+        }
+        return moves;
+    }
+
+    private int[] parseCoordinate(String text) {
+        if (text == null) {
+            return null;
+        }
+        String value = text.trim().toUpperCase();
+        if (value.length() < 2) {
+            return null;
+        }
+        int x = value.charAt(0) - 'A';
+        try {
+            int y = Integer.parseInt(value.substring(1)) - 1;
+            if (x >= 0 && x < SIZE && y >= 0 && y < SIZE) {
+                return new int[]{x, y};
+            }
+        } catch (NumberFormatException ignored) {
+        }
+        return null;
     }
 
     private void setAiLevel(int level) {
@@ -693,6 +797,7 @@ public final class GomokuScreen extends ScaledScreen {
         if (state == State.PLAYER_WON || state == State.AI_WON || state == State.DRAW) {
             return;
         }
+        aiToken++;
         aiTimer.stop();
         if (history.isEmpty()) {
             return;
@@ -1018,7 +1123,7 @@ public final class GomokuScreen extends ScaledScreen {
         g.setFont(Theme.regular(12));
         g.setColor(Theme.alpha(Theme.MUTED, 190));
         Theme.drawCentered(g,
-                "点击落子  ·  点击顶部 / 1-3 选择 AI 难度  ·  H 提示(" + hintsLeft + ")  ·  U 撤销  ·  R 重开  ·  Esc 菜单",
+                "点击落子  ·  1-3 难度  ·  H 提示(" + hintsLeft + ")  ·  A AI 设置  ·  T 思考过程/Token  ·  U 撤销  ·  R 重开  ·  Esc 菜单",
                 W / 2.0, 786);
     }
 }

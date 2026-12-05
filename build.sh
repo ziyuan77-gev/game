@@ -31,7 +31,7 @@ echo "打包 jar..."
 "$JAR" --create --file dist/CasualGames.jar --main-class com.game.Main -C build/classes .
 
 printf '@echo off\r\ncd /d "%%~dp0"\r\nstart "" javaw -jar "CasualGames.jar"\r\n' > dist/run.bat
-printf '休闲小游戏合集 v3.1\r\n\r\n双击 run.bat 启动，或执行：\r\njava -jar CasualGames.jar\r\n' > dist/说明.txt
+printf '休闲小游戏合集 v3.2\r\n\r\n双击 run.bat 启动，或执行：\r\njava -jar CasualGames.jar\r\n' > dist/说明.txt
 
 echo
 echo "完成：dist/CasualGames.jar"
