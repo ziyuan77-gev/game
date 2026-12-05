@@ -97,7 +97,7 @@ public final class GoScreen extends ScaledScreen {
     private boolean aiThinking;
     private int aiToken;
     private String aiStatus = "AI: 强化";
-    private int aiLevel = 3;
+    private int aiLevel = 4;
     private int hoverAiLevel;
     private int searchBranchLimit = 16;
     private int blackScore;
@@ -135,6 +135,7 @@ public final class GoScreen extends ScaledScreen {
         bind(KeyEvent.VK_1, "ai-simple", () -> setAiLevel(1));
         bind(KeyEvent.VK_2, "ai-normal", () -> setAiLevel(2));
         bind(KeyEvent.VK_3, "ai-strong", () -> setAiLevel(3));
+        bind(KeyEvent.VK_4, "ai-master", () -> setAiLevel(4));
         bind(KeyEvent.VK_ESCAPE, "menu", () -> {
             if (exitToMenu != null) {
                 exitToMenu.run();
@@ -230,9 +231,9 @@ public final class GoScreen extends ScaledScreen {
         if (y < 30 || y > 72) {
             return 0;
         }
-        for (int i = 0; i < 3; i++) {
-            double x = 310 + i * 92;
-            if (point.getX() >= x && point.getX() <= x + 84) {
+        for (int i = 0; i < 4; i++) {
+            double x = 300 + i * 86;
+            if (point.getX() >= x && point.getX() <= x + 78) {
                 return i + 1;
             }
         }
@@ -240,27 +241,28 @@ public final class GoScreen extends ScaledScreen {
     }
 
     private void setAiLevel(int level) {
-        aiLevel = Math.max(1, Math.min(3, level));
+        aiLevel = Math.max(1, Math.min(4, level));
         aiStatus = "AI: " + aiLevelName();
         SoundFx.play("click");
         repaint();
     }
 
     private String aiLevelName() {
-        return aiLevel == 1 ? "简单" : aiLevel == 2 ? "标准" : "强化";
+        return aiLevel == 1 ? "简单" : aiLevel == 2 ? "标准"
+                : aiLevel == 3 ? "强化" : "大师";
     }
 
     private void drawDifficultyTabs(Graphics2D g) {
         g.setFont(Theme.regular(10));
         g.setColor(Theme.alpha(Theme.MUTED, 220));
-        g.drawString("AI 难度", 252, 55);
-        String[] names = {"简单", "标准", "强化"};
+        g.drawString("AI 难度", 240, 55);
+        String[] names = {"简单", "标准", "强化", "大师"};
         for (int i = 0; i < names.length; i++) {
             int level = i + 1;
             boolean active = aiLevel == level;
             boolean hover = hoverAiLevel == level;
-            double x = 310 + i * 92;
-            Shape tab = Theme.round(x, 30, 84, 40, 12);
+            double x = 300 + i * 86;
+            Shape tab = Theme.round(x, 30, 78, 40, 12);
             g.setColor(Theme.alpha(active ? Theme.GREEN : Theme.PANEL,
                     active ? 42 : hover ? 210 : 165));
             g.fill(tab);
@@ -270,7 +272,7 @@ public final class GoScreen extends ScaledScreen {
             g.setFont(active ? Theme.bold(13) : Theme.regular(12));
             g.setColor(active ? Theme.GREEN : hover
                     ? Theme.TEXT : Theme.alpha(Theme.MUTED, 225));
-            Theme.drawCentered(g, names[i], x + 42, 55);
+            Theme.drawCentered(g, names[i], x + 39, 55);
             g.setFont(Theme.regular(8));
             g.setColor(Theme.alpha(active ? Theme.GREEN : Theme.DIM, 190));
             g.drawString(String.valueOf(level), (float) (x + 9), 42);
@@ -412,16 +414,20 @@ public final class GoScreen extends ScaledScreen {
         if (opening != null) {
             return opening;
         }
-        int rootLimit = aiLevel == 1 ? 12 : aiLevel == 2 ? 18 : 24;
-        searchBranchLimit = aiLevel == 1 ? 8 : aiLevel == 2 ? 12 : 16;
+        int rootLimit = aiLevel == 1 ? 12 : aiLevel == 2 ? 18
+                : aiLevel == 3 ? 24 : 30;
+        searchBranchLimit = aiLevel == 1 ? 8 : aiLevel == 2 ? 12
+                : aiLevel == 3 ? 16 : 20;
         List<Candidate> roots = orderedCandidates(board, WHITE, positions, rootLimit, true);
         if (roots.isEmpty()) {
             return null;
         }
         Candidate best = roots.get(0);
         long budget = aiLevel == 1 ? 150_000_000L
-                : aiLevel == 2 ? 700_000_000L : 1_500_000_000L;
-        int maxDepth = aiLevel == 1 ? 1 : aiLevel == 2 ? 3 : 4;
+                : aiLevel == 2 ? 700_000_000L
+                : aiLevel == 3 ? 1_500_000_000L : 2_500_000_000L;
+        int maxDepth = aiLevel == 1 ? 1 : aiLevel == 2 ? 3
+                : aiLevel == 3 ? 4 : 5;
         long deadline = System.nanoTime() + budget;
         for (int depth = 1; depth <= maxDepth; depth++) {
             Candidate depthBest = null;
@@ -1115,7 +1121,7 @@ public final class GoScreen extends ScaledScreen {
         g.setFont(Theme.regular(11));
         g.setColor(Theme.alpha(Theme.MUTED, 180));
         Theme.drawCentered(g,
-                "点击交叉点落子   ·   1-3 AI 难度   ·   P 停一手   ·   U 撤销   ·   R 重开   ·   Esc 菜单",
+                "点击交叉点落子   ·   1-4 AI 难度   ·   P 停一手   ·   U 撤销   ·   R 重开   ·   Esc 菜单",
                 W / 2.0, 790);
     }
 }
