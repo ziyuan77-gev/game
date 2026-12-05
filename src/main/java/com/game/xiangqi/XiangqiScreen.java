@@ -94,6 +94,9 @@ public final class XiangqiScreen extends ScaledScreen {
     private boolean aiThinking;
     private int aiToken;
     private String aiStatus = "AI: 强化";
+    private int aiLevel = 3;
+    private int hoverAiLevel;
+    private int searchQDepth = 4;
     private final Move[][] killers = new Move[12][2];
     private final int[][] historyScores = new int[90][90];
 
@@ -124,6 +127,9 @@ public final class XiangqiScreen extends ScaledScreen {
     private void installKeys() {
         bind(KeyEvent.VK_R, "restart", this::newGame);
         bind(KeyEvent.VK_U, "undo", this::undo);
+        bind(KeyEvent.VK_1, "ai-simple", () -> setAiLevel(1));
+        bind(KeyEvent.VK_2, "ai-normal", () -> setAiLevel(2));
+        bind(KeyEvent.VK_3, "ai-strong", () -> setAiLevel(3));
         bind(KeyEvent.VK_ESCAPE, "menu", () -> {
             if (exitToMenu != null) {
                 exitToMenu.run();
@@ -155,6 +161,7 @@ public final class XiangqiScreen extends ScaledScreen {
             public void mouseExited(MouseEvent event) {
                 hoverX = -1;
                 hoverY = -1;
+                hoverAiLevel = 0;
                 setCursor(Cursor.getDefaultCursor());
                 repaint();
             }
@@ -162,10 +169,16 @@ public final class XiangqiScreen extends ScaledScreen {
             @Override
             public void mousePressed(MouseEvent event) {
                 requestFocusInWindow();
+                Point2D point = toDesign(event.getPoint());
+                int level = difficultyAt(point);
+                if (level > 0) {
+                    setAiLevel(level);
+                    return;
+                }
                 if (state != State.PLAYER_TURN || aiThinking) {
                     return;
                 }
-                int[] cell = intersectionAt(toDesign(event.getPoint()));
+                int[] cell = intersectionAt(point);
                 if (cell != null) {
                     click(cell[0], cell[1]);
                 }
@@ -176,7 +189,18 @@ public final class XiangqiScreen extends ScaledScreen {
     }
 
     private void updateHover(MouseEvent event) {
-        int[] cell = intersectionAt(toDesign(event.getPoint()));
+        Point2D point = toDesign(event.getPoint());
+        int level = difficultyAt(point);
+        if (level > 0) {
+            hoverAiLevel = level;
+            hoverX = -1;
+            hoverY = -1;
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            repaint();
+            return;
+        }
+        hoverAiLevel = 0;
+        int[] cell = intersectionAt(point);
         int x = cell == null ? -1 : cell[0];
         int y = cell == null ? -1 : cell[1];
         if (x != hoverX || y != hoverY) {
@@ -188,6 +212,58 @@ public final class XiangqiScreen extends ScaledScreen {
                     ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
                     : Cursor.getDefaultCursor());
             repaint();
+        }
+    }
+
+    private int difficultyAt(Point2D point) {
+        double y = point.getY();
+        if (y < 30 || y > 72) {
+            return 0;
+        }
+        for (int i = 0; i < 3; i++) {
+            double x = 310 + i * 92;
+            if (point.getX() >= x && point.getX() <= x + 84) {
+                return i + 1;
+            }
+        }
+        return 0;
+    }
+
+    private void setAiLevel(int level) {
+        aiLevel = Math.max(1, Math.min(3, level));
+        aiStatus = "AI: " + aiLevelName();
+        SoundFx.play("click");
+        repaint();
+    }
+
+    private String aiLevelName() {
+        return aiLevel == 1 ? "简单" : aiLevel == 2 ? "标准" : "强化";
+    }
+
+    private void drawDifficultyTabs(Graphics2D g) {
+        g.setFont(Theme.regular(10));
+        g.setColor(Theme.alpha(Theme.MUTED, 220));
+        g.drawString("AI 难度", 252, 55);
+        String[] names = {"简单", "标准", "强化"};
+        for (int i = 0; i < names.length; i++) {
+            int level = i + 1;
+            boolean active = aiLevel == level;
+            boolean hover = hoverAiLevel == level;
+            double x = 310 + i * 92;
+            Shape tab = Theme.round(x, 30, 84, 40, 12);
+            g.setColor(Theme.alpha(active ? Theme.RED : Theme.PANEL,
+                    active ? 42 : hover ? 210 : 165));
+            g.fill(tab);
+            g.setColor(Theme.alpha(Theme.RED, active ? 165 : hover ? 115 : 38));
+            g.setStroke(new BasicStroke(active ? 1.6f : 1f));
+            g.draw(tab);
+            g.setFont(active ? Theme.bold(13) : Theme.regular(12));
+            g.setColor(active ? Theme.RED : hover
+                    ? Theme.TEXT : Theme.alpha(Theme.MUTED, 225));
+            Theme.drawCentered(g, names[i], x + 42, 55);
+            g.setFont(Theme.regular(8));
+            g.setColor(Theme.alpha(active ? Theme.RED : Theme.DIM, 190));
+            g.drawString(String.valueOf(level), (float) (x + 9), 42);
         }
     }
 
@@ -624,7 +700,11 @@ public final class XiangqiScreen extends ScaledScreen {
     }
 
     private Move findBestMove(int side) {
-        long deadline = System.nanoTime() + 1_800_000_000L;
+        long budget = aiLevel == 1 ? 280_000_000L
+                : aiLevel == 2 ? 900_000_000L : 2_400_000_000L;
+        int maxDepth = aiLevel == 1 ? 2 : aiLevel == 2 ? 4 : 6;
+        searchQDepth = aiLevel == 1 ? 1 : aiLevel == 2 ? 2 : 4;
+        long deadline = System.nanoTime() + budget;
         List<Move> rootMoves = legalMoves(side);
         if (rootMoves.isEmpty()) {
             return null;
@@ -637,7 +717,7 @@ public final class XiangqiScreen extends ScaledScreen {
             java.util.Arrays.fill(row, 0);
         }
         Move best = orderMoves(rootMoves, side, 0, null).get(0);
-        for (int depth = 1; depth <= 5; depth++) {
+        for (int depth = 1; depth <= maxDepth; depth++) {
             Move depthBest = null;
             long depthBestValue = Long.MIN_VALUE;
             boolean complete = true;
@@ -677,7 +757,7 @@ public final class XiangqiScreen extends ScaledScreen {
             return evaluate(side);
         }
         if (depth <= 0) {
-            return quiescence(side, alpha, beta, ply, deadline, 3);
+            return quiescence(side, alpha, beta, ply, deadline, searchQDepth);
         }
         List<Move> moves = legalMoves(side);
         if (moves.isEmpty()) {
@@ -953,6 +1033,7 @@ public final class XiangqiScreen extends ScaledScreen {
         g.drawString("XIANGQI  ·  你执红先行", 50, 74);
         g.setColor(Theme.alpha(Theme.RED, 165));
         g.fill(Theme.round(48, 84, 42, 3, 1.5));
+        drawDifficultyTabs(g);
         pill(g, 650, 22, 124, 54, "胜场", String.valueOf(wins), Theme.RED);
         pill(g, 784, 22, 128, 54, "步数", String.valueOf(history.size()), Theme.TEXT);
     }
@@ -1109,7 +1190,7 @@ public final class XiangqiScreen extends ScaledScreen {
             text = aiThinking ? "AI 思考中…" : "AI 回合";
         } else {
             text = "红方行棋" + (isInCheck(RED) ? " · 将军！" : "")
-                    + "   ·   AI: 强化";
+                    + "   ·   AI: " + aiLevelName();
         }
         g.setFont(Theme.regular(10));
         g.setColor(Theme.alpha(Theme.MUTED, 220));
@@ -1155,7 +1236,7 @@ public final class XiangqiScreen extends ScaledScreen {
         g.setFont(Theme.regular(11));
         g.setColor(Theme.alpha(Theme.MUTED, 180));
         Theme.drawCentered(g,
-                "点击选子 / 落子   ·   U 撤销   ·   R 重开   ·   Esc 菜单",
+                "点击选子 / 落子   ·   1-3 AI 难度   ·   U 撤销   ·   R 重开   ·   Esc 菜单",
                 W / 2.0, 790);
     }
 }

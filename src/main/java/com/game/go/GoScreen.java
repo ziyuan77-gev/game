@@ -49,7 +49,6 @@ public final class GoScreen extends ScaledScreen {
     private static final int GRID_Y = 121;
     private static final int STONE_R = 27;
     private static final long SEARCH_INF = 1_000_000_000L;
-    private static final long SEARCH_TIME_NS = 750_000_000L;
     private static final double KOMI = 6.5;
     private static final String WINS_KEY = "go_wins";
 
@@ -98,6 +97,9 @@ public final class GoScreen extends ScaledScreen {
     private boolean aiThinking;
     private int aiToken;
     private String aiStatus = "AI: 强化";
+    private int aiLevel = 3;
+    private int hoverAiLevel;
+    private int searchBranchLimit = 16;
     private int blackScore;
     private int whiteScore;
     private boolean blackWon;
@@ -130,6 +132,9 @@ public final class GoScreen extends ScaledScreen {
         bind(KeyEvent.VK_P, "pass", this::playerPass);
         bind(KeyEvent.VK_U, "undo", this::undo);
         bind(KeyEvent.VK_R, "restart", this::newGame);
+        bind(KeyEvent.VK_1, "ai-simple", () -> setAiLevel(1));
+        bind(KeyEvent.VK_2, "ai-normal", () -> setAiLevel(2));
+        bind(KeyEvent.VK_3, "ai-strong", () -> setAiLevel(3));
         bind(KeyEvent.VK_ESCAPE, "menu", () -> {
             if (exitToMenu != null) {
                 exitToMenu.run();
@@ -154,7 +159,17 @@ public final class GoScreen extends ScaledScreen {
         MouseAdapter mouse = new MouseAdapter() {
             @Override
             public void mouseMoved(MouseEvent event) {
-                int[] cell = intersectionAt(toDesign(event.getPoint()));
+                Point2D point = toDesign(event.getPoint());
+                int level = difficultyAt(point);
+                if (level > 0) {
+                    hoverAiLevel = level;
+                    hoverX = hoverY = -1;
+                    setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                    repaint();
+                    return;
+                }
+                hoverAiLevel = 0;
+                int[] cell = intersectionAt(point);
                 int x = cell == null ? -1 : cell[0];
                 int y = cell == null ? -1 : cell[1];
                 if (x != hoverX || y != hoverY) {
@@ -170,6 +185,7 @@ public final class GoScreen extends ScaledScreen {
             @Override
             public void mouseExited(MouseEvent event) {
                 hoverX = hoverY = -1;
+                hoverAiLevel = 0;
                 setCursor(Cursor.getDefaultCursor());
                 repaint();
             }
@@ -177,10 +193,16 @@ public final class GoScreen extends ScaledScreen {
             @Override
             public void mousePressed(MouseEvent event) {
                 requestFocusInWindow();
+                Point2D point = toDesign(event.getPoint());
+                int level = difficultyAt(point);
+                if (level > 0) {
+                    setAiLevel(level);
+                    return;
+                }
                 if (state != State.PLAYER_TURN || aiThinking) {
                     return;
                 }
-                int[] cell = intersectionAt(toDesign(event.getPoint()));
+                int[] cell = intersectionAt(point);
                 if (cell != null) {
                     tryPlayerMove(cell[0], cell[1]);
                 }
@@ -201,6 +223,58 @@ public final class GoScreen extends ScaledScreen {
             return null;
         }
         return new int[]{x, y};
+    }
+
+    private int difficultyAt(Point2D point) {
+        double y = point.getY();
+        if (y < 30 || y > 72) {
+            return 0;
+        }
+        for (int i = 0; i < 3; i++) {
+            double x = 310 + i * 92;
+            if (point.getX() >= x && point.getX() <= x + 84) {
+                return i + 1;
+            }
+        }
+        return 0;
+    }
+
+    private void setAiLevel(int level) {
+        aiLevel = Math.max(1, Math.min(3, level));
+        aiStatus = "AI: " + aiLevelName();
+        SoundFx.play("click");
+        repaint();
+    }
+
+    private String aiLevelName() {
+        return aiLevel == 1 ? "简单" : aiLevel == 2 ? "标准" : "强化";
+    }
+
+    private void drawDifficultyTabs(Graphics2D g) {
+        g.setFont(Theme.regular(10));
+        g.setColor(Theme.alpha(Theme.MUTED, 220));
+        g.drawString("AI 难度", 252, 55);
+        String[] names = {"简单", "标准", "强化"};
+        for (int i = 0; i < names.length; i++) {
+            int level = i + 1;
+            boolean active = aiLevel == level;
+            boolean hover = hoverAiLevel == level;
+            double x = 310 + i * 92;
+            Shape tab = Theme.round(x, 30, 84, 40, 12);
+            g.setColor(Theme.alpha(active ? Theme.GREEN : Theme.PANEL,
+                    active ? 42 : hover ? 210 : 165));
+            g.fill(tab);
+            g.setColor(Theme.alpha(Theme.GREEN, active ? 165 : hover ? 115 : 38));
+            g.setStroke(new BasicStroke(active ? 1.6f : 1f));
+            g.draw(tab);
+            g.setFont(active ? Theme.bold(13) : Theme.regular(12));
+            g.setColor(active ? Theme.GREEN : hover
+                    ? Theme.TEXT : Theme.alpha(Theme.MUTED, 225));
+            Theme.drawCentered(g, names[i], x + 42, 55);
+            g.setFont(Theme.regular(8));
+            g.setColor(Theme.alpha(active ? Theme.GREEN : Theme.DIM, 190));
+            g.drawString(String.valueOf(level), (float) (x + 9), 42);
+        }
     }
 
     private void newGame() {
@@ -338,13 +412,18 @@ public final class GoScreen extends ScaledScreen {
         if (opening != null) {
             return opening;
         }
-        List<Candidate> roots = orderedCandidates(board, WHITE, positions, 20, true);
+        int rootLimit = aiLevel == 1 ? 12 : aiLevel == 2 ? 18 : 24;
+        searchBranchLimit = aiLevel == 1 ? 8 : aiLevel == 2 ? 12 : 16;
+        List<Candidate> roots = orderedCandidates(board, WHITE, positions, rootLimit, true);
         if (roots.isEmpty()) {
             return null;
         }
         Candidate best = roots.get(0);
-        long deadline = System.nanoTime() + SEARCH_TIME_NS;
-        for (int depth = 1; depth <= 3; depth++) {
+        long budget = aiLevel == 1 ? 150_000_000L
+                : aiLevel == 2 ? 700_000_000L : 1_500_000_000L;
+        int maxDepth = aiLevel == 1 ? 1 : aiLevel == 2 ? 3 : 4;
+        long deadline = System.nanoTime() + budget;
+        for (int depth = 1; depth <= maxDepth; depth++) {
             Candidate depthBest = null;
             long depthBestValue = Long.MIN_VALUE;
             boolean complete = true;
@@ -379,7 +458,7 @@ public final class GoScreen extends ScaledScreen {
         if (depth <= 0 || System.nanoTime() >= deadline) {
             return evaluateGo(b, side);
         }
-        List<Candidate> moves = orderedCandidates(b, side, line, 12, false);
+        List<Candidate> moves = orderedCandidates(b, side, line, searchBranchLimit, false);
         if (moves.isEmpty()) {
             return evaluateGo(b, side);
         }
@@ -891,6 +970,7 @@ public final class GoScreen extends ScaledScreen {
         g.drawString("GO  ·  9×9 大棋盘  ·  你执黑  ·  贴目 6.5", 50, 74);
         g.setColor(Theme.alpha(Theme.GREEN, 165));
         g.fill(Theme.round(48, 84, 42, 3, 1.5));
+        drawDifficultyTabs(g);
         pill(g, 650, 22, 124, 54, "胜场", String.valueOf(wins), Theme.GREEN);
         pill(g, 784, 22, 128, 54, "步数", String.valueOf(moves), Theme.TEXT);
     }
@@ -991,7 +1071,7 @@ public final class GoScreen extends ScaledScreen {
 
     private void drawStatus(Graphics2D g) {
         String text = switch (state) {
-            case PLAYER_TURN -> "黑方行棋 · 提子 " + blackCaptures + "  ·  AI: 强化";
+            case PLAYER_TURN -> "黑方行棋 · 提子 " + blackCaptures + "  ·  AI: " + aiLevelName();
             case AI_TURN -> aiThinking ? "AI 思考中…" : "白方回合";
             case GAME_OVER -> "黑 " + blackScore + "  ·  白 " + whiteScore + " + 6.5  ·  "
                     + (blackWon ? "黑胜" : "白胜");
@@ -1035,7 +1115,7 @@ public final class GoScreen extends ScaledScreen {
         g.setFont(Theme.regular(11));
         g.setColor(Theme.alpha(Theme.MUTED, 180));
         Theme.drawCentered(g,
-                "点击交叉点落子   ·   P 停一手   ·   U 撤销   ·   R 重开   ·   Esc 菜单",
+                "点击交叉点落子   ·   1-3 AI 难度   ·   P 停一手   ·   U 撤销   ·   R 重开   ·   Esc 菜单",
                 W / 2.0, 790);
     }
 }

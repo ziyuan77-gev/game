@@ -390,8 +390,8 @@ public final class GomokuScreen extends ScaledScreen {
         if (aiLevel >= 3) {
             // Forced-win search: continuous fours and open-four/double-four
             // threats. This finds wins that a static pattern score misses.
-            int[] forced = vcfMove(WHITE, 4,
-                    System.nanoTime() + 240_000_000L);
+            int[] forced = vcfMove(WHITE, 5,
+                    System.nanoTime() + 300_000_000L);
             if (forced != null) {
                 return forced;
             }
@@ -410,7 +410,9 @@ public final class GomokuScreen extends ScaledScreen {
         // Hard mode: simulate the opponent's best tactical reply and then the
         // AI's follow-up. Double threats and forced blocks get explicit
         // penalties, so the AI does not walk into a lost race.
-        int limit = Math.min(16, scored.size());
+        boolean opponentForced = aiLevel >= 3 && vcfMove(BLACK, 3,
+                System.nanoTime() + 150_000_000L) != null;
+        int limit = Math.min(18, scored.size());
         long bestValue = Long.MIN_VALUE;
         int[] bestMove = new int[]{scored.get(0).col, scored.get(0).row};
         long started = System.nanoTime();
@@ -422,6 +424,12 @@ public final class GomokuScreen extends ScaledScreen {
                 return new int[]{move.col, move.row};
             }
             int opponentWins = countWinningMoves(BLACK, 2);
+            long defenseBonus = 0;
+            if (opponentForced && i < 8) {
+                boolean stillForced = vcfMove(BLACK, 3,
+                        System.nanoTime() + 80_000_000L) != null;
+                defenseBonus = stillForced ? -30_000_000L : 30_000_000L;
+            }
             int[] reply = bestReplyMove(BLACK);
             long opponentThreat = reply == null ? 0
                     : scoreMove(reply[0], reply[1], BLACK);
@@ -446,12 +454,13 @@ public final class GomokuScreen extends ScaledScreen {
             } else if (opponentWins == 1) {
                 value -= 2_000_000L;
             }
+            value += defenseBonus;
             board[move.row][move.col] = 0;
             if (value > bestValue) {
                 bestValue = value;
                 bestMove = new int[]{move.col, move.row};
             }
-            if (i >= 5 && System.nanoTime() - started > 180_000_000L) {
+            if (i >= 5 && System.nanoTime() - started > 240_000_000L) {
                 break;
             }
         }

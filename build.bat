@@ -56,7 +56,7 @@ if errorlevel 1 goto :failed
 ) > dist\run.bat
 
 (
-    echo 休闲小游戏合集 v3.4
+    echo 休闲小游戏合集 v3.5
     echo.
     echo 双击 run.bat 启动，或执行：
     echo java -jar CasualGames.jar

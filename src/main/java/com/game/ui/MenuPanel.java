@@ -100,9 +100,9 @@ public final class MenuPanel extends ScaledScreen {
             "3 尺寸 · 可解 · 计步",
             "随机迷宫 · 金币 · 提示",
             "四色序列 · 逐渐加速",
-            "完整规则 · 强化 AI",
-            "王车易位 · 强化 AI",
-            "大棋盘 · 战术 AI"
+            "完整规则 · 三档 AI",
+            "王车易位 · 三档 AI",
+            "大棋盘 · 三档 AI"
     };
     private static final Color[] ACCENTS = {
             Theme.GREEN, Theme.ORANGE, Theme.PURPLE, Theme.YELLOW,
@@ -915,7 +915,7 @@ public final class MenuPanel extends ScaledScreen {
         g.setFont(Theme.regular(10));
         g.setColor(Theme.alpha(Theme.DIM, 205));
         Theme.drawCentered(g,
-                "JAVA SWING  ·  OFFLINE  ·  19 GAMES  ·  v3.4",
+                "JAVA SWING  ·  OFFLINE  ·  19 GAMES  ·  v3.5",
                 DESIGN_WIDTH / 2.0, 776);
     }
 }
