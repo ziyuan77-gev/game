@@ -164,7 +164,7 @@ build.bat
 ## 特性
 
 - **完全离线**：游戏和内置 AI 不需要联网；只有主动使用 DeepSeek 时才请求 api.deepseek.com。
-- **本地 AI 配置**：API Key 仅保存在 `~/.casual-games/ai.properties`，不会写入项目或日志。
+- **本地 JSON 配置**：API Key 粘贴后保存到 `~/.casual-games/ai.json`，不会写入项目或日志。API Key 通常只在创建时显示一次，请在设置中粘贴后立即保存。
 - **纯代码绘制**：19 个游戏和菜单图标全部由 `Graphics2D` 绘制。
 - **最高分持久化**：保存在用户目录 `~/.casual-games/scores.properties`，包含各难度 / 尺寸的独立记录与扫雷最佳用时。
 - **高 DPI 适配**：按 960×800 设计坐标绘制并等比缩放，高分屏下依然清晰。
@@ -197,4 +197,4 @@ game/
 - 目标字节码版本为 Java 17，使用 JDK 21 构建也可运行在 Java 17+。
 - 中文界面优先使用 Microsoft YaHei / PingFang SC / Noto Sans CJK，缺失时回退系统无衬线字体。
 - 清空最高分：删除 `~/.casual-games/scores.properties`。
-- 清空 AI 配置 / API Key：删除 `~/.casual-games/ai.properties`。
+- 清空 AI 配置 / API Key：删除 `~/.casual-games/ai.json`。

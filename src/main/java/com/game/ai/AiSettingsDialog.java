@@ -18,6 +18,8 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Toolkit;
+import java.awt.datatransfer.DataFlavor;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -106,8 +108,9 @@ public final class AiSettingsDialog {
         addRow(form, gc, 2, "模型", modelBox, "");
         addRow(form, gc, 3, "思考强度", thinkingBox, "");
 
-        JLabel note = new JLabel("<html>密钥只保存在本机 "
-                + "<b>~/.casual-games/ai.properties</b>，仅用于请求 api.deepseek.com。"
+        JLabel note = new JLabel("<html>API Key 创建后通常只显示一次；粘贴到上方后点击"
+                + "“保存到本地 JSON”即可持久化。"
+                + "<br>文件：<b>~/.casual-games/ai.json</b>，仅用于请求 api.deepseek.com。"
                 + "<br>未配置密钥或请求失败时，会自动使用内置简易 AI。</html>");
         note.setFont(Theme.regular(10));
         note.setForeground(Theme.alpha(Theme.MUTED, 220));
@@ -125,17 +128,32 @@ public final class AiSettingsDialog {
             keyField.setText("");
             engineBox.setSelectedItem(AiSettings.Engine.BUILTIN);
         });
+        JButton paste = new JButton("从剪贴板粘贴 Key");
+        paste.addActionListener(e -> {
+            try {
+                Object data = Toolkit.getDefaultToolkit().getSystemClipboard()
+                        .getData(DataFlavor.stringFlavor);
+                if (data instanceof String text && !text.isBlank()) {
+                    keyField.setText(text.trim());
+                    engineBox.setSelectedItem(AiSettings.Engine.DEEPSEEK);
+                }
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(dialog, "剪贴板中没有可用的文本。",
+                        "无法粘贴", JOptionPane.WARNING_MESSAGE);
+            }
+        });
         JButton thought = new JButton("思考窗 / Token");
         thought.addActionListener(e -> AiThoughtWindow.showWindow(dialog));
         JPanel leftButtons = new JPanel();
         leftButtons.setOpaque(false);
+        leftButtons.add(paste);
         leftButtons.add(clear);
         leftButtons.add(thought);
         buttons.add(leftButtons, BorderLayout.WEST);
 
         JPanel rightButtons = new JPanel();
         rightButtons.setOpaque(false);
-        JButton save = new JButton("保存");
+        JButton save = new JButton("保存到本地 JSON");
         JButton cancel = new JButton("取消");
         rightButtons.add(save);
         rightButtons.add(cancel);
@@ -154,7 +172,14 @@ public final class AiSettingsDialog {
             }
             String model = MODEL_VALUES[modelBox.getSelectedIndex()];
             String thinking = THINKING_VALUES[thinkingBox.getSelectedIndex()];
-            AiSettings.set(engine, key, model, thinking);
+            boolean saved = AiSettings.set(engine, key, model, thinking);
+            if (!saved) {
+                JOptionPane.showMessageDialog(dialog,
+                        "无法写入本地 JSON：\n" + AiSettings.configPath()
+                                + "\n请检查用户目录权限。",
+                        "保存失败", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
             dialog.dispose();
         });
         cancel.addActionListener(e -> dialog.dispose());

@@ -2,15 +2,16 @@ package com.game.ai;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Instant;
 import java.util.Properties;
 
 /**
- * Persistent AI preferences. The DeepSeek key is stored locally in the user's
- * home directory and is only sent to the API endpoint by DeepSeekClient.
+ * Persistent AI preferences. The DeepSeek key is saved in a local JSON file;
+ * it is never sent anywhere except the configured API endpoint.
  */
 public final class AiSettings {
 
@@ -31,8 +32,9 @@ public final class AiSettings {
     }
 
     private static final Path FILE = Paths.get(
+            System.getProperty("user.home", "."), ".casual-games", "ai.json");
+    private static final Path LEGACY_FILE = Paths.get(
             System.getProperty("user.home", "."), ".casual-games", "ai.properties");
-    private static final Properties VALUES = new Properties();
 
     private static Engine engine = Engine.BUILTIN;
     private static String apiKey = "";
@@ -46,25 +48,50 @@ public final class AiSettings {
     private AiSettings() {
     }
 
+    public static Path configPath() {
+        return FILE;
+    }
+
     private static void load() {
         try {
             if (Files.isRegularFile(FILE)) {
-                try (InputStream in = Files.newInputStream(FILE)) {
-                    VALUES.load(in);
-                }
-                String engineValue = VALUES.getProperty("engine", "builtin");
+                String json = Files.readString(FILE, StandardCharsets.UTF_8);
+                String engineValue = field(json, "engine");
                 engine = "deepseek".equalsIgnoreCase(engineValue)
                         ? Engine.DEEPSEEK : Engine.BUILTIN;
-                apiKey = VALUES.getProperty("apiKey", "").trim();
-                model = VALUES.getProperty("model", "deepseek-chat").trim();
-                thinking = VALUES.getProperty("thinking", "balanced").trim();
+                apiKey = value(field(json, "apiKey"));
+                model = value(field(json, "model"));
+                thinking = value(field(json, "thinking"));
                 if (!"fast".equals(thinking) && !"balanced".equals(thinking)
                         && !"deep".equals(thinking)) {
                     thinking = "balanced";
                 }
+                return;
             }
+            migrateLegacyProperties();
         } catch (IOException | SecurityException ignored) {
             // Defaults are fine.
+        }
+    }
+
+    /** One-time migration from the old properties file. */
+    private static void migrateLegacyProperties() {
+        if (!Files.isRegularFile(LEGACY_FILE)) {
+            return;
+        }
+        try (InputStream in = Files.newInputStream(LEGACY_FILE)) {
+            Properties old = new Properties();
+            old.load(in);
+            engine = "deepseek".equalsIgnoreCase(old.getProperty("engine", "builtin"))
+                    ? Engine.DEEPSEEK : Engine.BUILTIN;
+            apiKey = old.getProperty("apiKey", "").trim();
+            model = old.getProperty("model", "deepseek-chat").trim();
+            thinking = old.getProperty("thinking", "balanced").trim();
+            if (save()) {
+                Files.deleteIfExists(LEGACY_FILE);
+            }
+        } catch (IOException | SecurityException ignored) {
+            // Keep the old file if migration is not possible.
         }
     }
 
@@ -84,8 +111,12 @@ public final class AiSettings {
         return thinking;
     }
 
-    public static synchronized void set(Engine newEngine, String newKey,
-                                        String newModel, String newThinking) {
+    /**
+     * Stores settings and immediately writes the local JSON file. The return
+     * value is false only when the file could not be written.
+     */
+    public static synchronized boolean set(Engine newEngine, String newKey,
+                                           String newModel, String newThinking) {
         engine = newEngine == null ? Engine.BUILTIN : newEngine;
         apiKey = newKey == null ? "" : newKey.trim();
         model = newModel == null || newModel.isBlank() ? "deepseek-chat" : newModel.trim();
@@ -93,23 +124,130 @@ public final class AiSettings {
             case "fast", "deep" -> newThinking;
             default -> "balanced";
         };
-        VALUES.setProperty("engine",
-                engine == Engine.DEEPSEEK ? "deepseek" : "builtin");
-        VALUES.setProperty("apiKey", apiKey);
-        VALUES.setProperty("model", model);
-        VALUES.setProperty("thinking", thinking);
-        save();
+        return save();
     }
 
-    private static void save() {
+    private static boolean save() {
         try {
             Files.createDirectories(FILE.getParent());
-            try (OutputStream out = Files.newOutputStream(FILE)) {
-                VALUES.store(out, "Casual games AI settings (local only)");
-            }
+            String json = "{\n"
+                    + "  \"version\": 1,\n"
+                    + "  \"engine\": " + quote(engine == Engine.DEEPSEEK ? "deepseek" : "builtin") + ",\n"
+                    + "  \"apiKey\": " + quote(apiKey) + ",\n"
+                    + "  \"model\": " + quote(model) + ",\n"
+                    + "  \"thinking\": " + quote(thinking) + ",\n"
+                    + "  \"updatedAt\": " + quote(Instant.now().toString()) + "\n"
+                    + "}\n";
+            Files.writeString(FILE, json, StandardCharsets.UTF_8);
+            restrictPermissions();
+            return true;
         } catch (IOException | SecurityException ignored) {
-            // A lost setting is better than breaking the game.
+            return false;
         }
+    }
+
+    private static void restrictPermissions() {
+        try {
+            Files.setPosixFilePermissions(FILE, java.util.Set.of(
+                    java.nio.file.attribute.PosixFilePermission.OWNER_READ,
+                    java.nio.file.attribute.PosixFilePermission.OWNER_WRITE));
+        } catch (IOException | UnsupportedOperationException | SecurityException ignored) {
+            // Windows ACLs are managed by the user profile; ignore non-POSIX FS.
+        }
+    }
+
+    private static String quote(String value) {
+        String text = value == null ? "" : value;
+        StringBuilder out = new StringBuilder(text.length() + 16);
+        out.append('"');
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                default -> {
+                    if (c < 0x20) {
+                        out.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        out.append(c);
+                    }
+                }
+            }
+        }
+        out.append('"');
+        return out.toString();
+    }
+
+    /** Reads a string field from the flat JSON config, or null if absent. */
+    private static String field(String json, String name) {
+        String needle = "\"" + name + "\"";
+        int search = 0;
+        while (true) {
+            int key = json.indexOf(needle, search);
+            if (key < 0) {
+                return null;
+            }
+            int colon = json.indexOf(':', key + needle.length());
+            if (colon < 0) {
+                return null;
+            }
+            int start = colon + 1;
+            while (start < json.length() && Character.isWhitespace(json.charAt(start))) {
+                start++;
+            }
+            if (start < json.length() && json.charAt(start) == '"') {
+                return parseJsonString(json, start);
+            }
+            search = key + needle.length();
+        }
+    }
+
+    private static String value(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    private static String parseJsonString(String text, int quoteIndex) {
+        StringBuilder out = new StringBuilder();
+        for (int i = quoteIndex + 1; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '"') {
+                return out.toString();
+            }
+            if (c != '\\') {
+                out.append(c);
+                continue;
+            }
+            if (++i >= text.length()) {
+                break;
+            }
+            char escaped = text.charAt(i);
+            switch (escaped) {
+                case '"' -> out.append('"');
+                case '\\' -> out.append('\\');
+                case '/' -> out.append('/');
+                case 'b' -> out.append('\b');
+                case 'f' -> out.append('\f');
+                case 'n' -> out.append('\n');
+                case 'r' -> out.append('\r');
+                case 't' -> out.append('\t');
+                case 'u' -> {
+                    if (i + 4 < text.length()) {
+                        try {
+                            out.append((char) Integer.parseInt(
+                                    text.substring(i + 1, i + 5), 16));
+                            i += 4;
+                        } catch (NumberFormatException ignored) {
+                            i += 4;
+                        }
+                    }
+                }
+                default -> out.append(escaped);
+            }
+        }
+        return out.toString();
     }
 
     public static synchronized boolean isDeepSeekSelected() {
