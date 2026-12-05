@@ -90,6 +90,7 @@ public final class GomokuScreen extends ScaledScreen {
     private State state = State.PLAYER_TURN;
     private int wins;
     private int aiLevel = 3;
+    private int hoverAiLevel;
     private int hintsLeft = 3;
     private int hintCol = -1;
     private int hintRow = -1;
@@ -166,6 +167,7 @@ public final class GomokuScreen extends ScaledScreen {
             public void mouseExited(MouseEvent event) {
                 hoverCol = -1;
                 hoverRow = -1;
+                hoverAiLevel = 0;
                 setCursor(Cursor.getDefaultCursor());
                 repaint();
             }
@@ -177,6 +179,11 @@ public final class GomokuScreen extends ScaledScreen {
                     return;
                 }
                 Point2D point = toDesign(event.getPoint());
+                int selectedLevel = difficultyAt(point);
+                if (selectedLevel > 0) {
+                    setAiLevel(selectedLevel);
+                    return;
+                }
                 int[] cell = intersectionAt(point);
                 if (cell == null || state != State.PLAYER_TURN) {
                     return;
@@ -190,19 +197,35 @@ public final class GomokuScreen extends ScaledScreen {
 
     private void updateHover(MouseEvent event) {
         Point2D point = toDesign(event.getPoint());
-        int[] cell = intersectionAt(point);
+        int levelTab = difficultyAt(point);
+        int[] cell = levelTab > 0 ? null : intersectionAt(point);
         int col = cell == null ? -1 : cell[0];
         int row = cell == null ? -1 : cell[1];
-        if (col != hoverCol || row != hoverRow) {
+        if (col != hoverCol || row != hoverRow || levelTab != hoverAiLevel) {
             hoverCol = col;
             hoverRow = row;
-            boolean clickable = col >= 0 && row >= 0 && state == State.PLAYER_TURN
-                    && board[row][col] == 0;
+            hoverAiLevel = levelTab;
+            boolean clickable = levelTab > 0 || (col >= 0 && row >= 0
+                    && state == State.PLAYER_TURN && board[row][col] == 0);
             setCursor(clickable
                     ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
                     : Cursor.getDefaultCursor());
             repaint();
         }
+    }
+
+    private int difficultyAt(Point2D point) {
+        double y = point.getY();
+        if (y < 30 || y > 72) {
+            return 0;
+        }
+        for (int i = 0; i < 3; i++) {
+            double x = 310 + i * 92;
+            if (point.getX() >= x && point.getX() <= x + 84) {
+                return i + 1;
+            }
+        }
+        return 0;
     }
 
     private int[] intersectionAt(Point2D point) {
@@ -739,8 +762,37 @@ public final class GomokuScreen extends ScaledScreen {
         g.setColor(Theme.alpha(Theme.PINK, 170));
         g.fill(Theme.round(48, 84, 42, 3, 1.5));
 
+        g.setFont(Theme.regular(10));
+        g.setColor(Theme.alpha(Theme.MUTED, 220));
+        g.drawString("AI 难度", 252, 55);
+        String[] levelNames = {"休闲", "普通", "挑战"};
+        for (int i = 0; i < 3; i++) {
+            int level = i + 1;
+            boolean active = aiLevel == level;
+            boolean hover = hoverAiLevel == level;
+            double x = 310 + i * 92;
+            Shape tab = Theme.round(x, 30, 84, 40, 12);
+            g.setColor(Theme.alpha(active ? Theme.PINK : Theme.PANEL,
+                    active ? 42 : hover ? 210 : 165));
+            g.fill(tab);
+            g.setColor(Theme.alpha(Theme.PINK, active ? 165 : hover ? 115 : 38));
+            g.setStroke(new BasicStroke(active ? 1.6f : 1f));
+            g.draw(tab);
+            g.setFont(active ? Theme.bold(13) : Theme.regular(12));
+            g.setColor(active ? Theme.PINK : hover
+                    ? Theme.TEXT : Theme.alpha(Theme.MUTED, 225));
+            Theme.drawCentered(g, levelNames[i], x + 42, 55);
+            g.setFont(Theme.regular(8));
+            g.setColor(Theme.alpha(active ? Theme.PINK : Theme.DIM, 190));
+            g.drawString(String.valueOf(level), (float) (x + 9), (float) (yTabBaseline()));
+        }
+
         pill(g, 650, 22, 124, 54, "胜场", String.valueOf(wins), Theme.PINK);
         pill(g, 784, 22, 128, 54, "步数", String.valueOf(history.size()), Theme.TEXT);
+    }
+
+    private double yTabBaseline() {
+        return 42;
     }
 
     private void pill(Graphics2D g, double x, double y, double w, double h,
@@ -966,7 +1018,7 @@ public final class GomokuScreen extends ScaledScreen {
         g.setFont(Theme.regular(12));
         g.setColor(Theme.alpha(Theme.MUTED, 190));
         Theme.drawCentered(g,
-                "点击落子  ·  1/2/3 AI 难度  ·  H 提示(" + hintsLeft + ")  ·  U 撤销  ·  R 重开  ·  Esc 菜单",
+                "点击落子  ·  点击顶部 / 1-3 选择 AI 难度  ·  H 提示(" + hintsLeft + ")  ·  U 撤销  ·  R 重开  ·  Esc 菜单",
                 W / 2.0, 786);
     }
 }
