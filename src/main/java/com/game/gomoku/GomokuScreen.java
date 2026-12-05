@@ -48,6 +48,35 @@ public final class GomokuScreen extends ScaledScreen {
     private static final int BLACK = 1;
     private static final int WHITE = 2;
     private static final String WINS_KEY = "gomoku_wins";
+    private static final int WIN_SCORE = 100_000_000;
+    private static final int[][] DIRECTIONS = {{1, 0}, {0, 1}, {1, 1}, {1, -1}};
+    private static final String[] FOUR_PATTERNS = {
+            "11110", "01111", "11011", "10111", "11101"
+    };
+    private static final String[] OPEN_THREE_PATTERNS = {
+            "011100", "001110", "011010", "010110"
+    };
+    private static final String[] THREE_PATTERNS = {
+            "11100", "00111", "11010", "01011", "10110", "01101"
+    };
+    private static final String[] OPEN_TWO_PATTERNS = {
+            "001100", "011000", "000110", "010100", "001010", "010010"
+    };
+    private static final String[] TWO_PATTERNS = {
+            "11000", "00011", "10100", "00101", "01010"
+    };
+
+    private static final class ScoredMove {
+        final int col;
+        final int row;
+        final long score;
+
+        ScoredMove(int col, int row, long score) {
+            this.col = col;
+            this.row = row;
+            this.score = score;
+        }
+    }
 
     private enum State { PLAYER_TURN, AI_THINKING, PLAYER_WON, AI_WON, DRAW }
 
@@ -60,7 +89,7 @@ public final class GomokuScreen extends ScaledScreen {
 
     private State state = State.PLAYER_TURN;
     private int wins;
-    private int aiLevel = 2;
+    private int aiLevel = 3;
     private int hintsLeft = 3;
     private int hintCol = -1;
     private int hintRow = -1;
@@ -297,50 +326,203 @@ public final class GomokuScreen extends ScaledScreen {
     }
 
     private int[] hintMove() {
-        int[] best = null;
-        double bestScore = -1;
+        int[] immediate = immediateWin(BLACK);
+        if (immediate != null) {
+            return immediate;
+        }
+        List<int[]> blocks = winningMoves(WHITE, 4);
+        if (!blocks.isEmpty()) {
+            return bestCellByScore(blocks, BLACK);
+        }
+        List<int[]> doubleThreats = doubleThreatMoves(BLACK);
+        if (!doubleThreats.isEmpty()) {
+            return bestCellByScore(doubleThreats, BLACK);
+        }
+        List<ScoredMove> scored = scoreCandidates(BLACK, 1.12, 0);
+        if (scored.isEmpty()) {
+            return firstEmptyCell();
+        }
+        return new int[]{scored.get(0).col, scored.get(0).row};
+    }
+
+    private int[] chooseAiMove() {
+        int[] immediate = immediateWin(WHITE);
+        if (immediate != null) {
+            return immediate;
+        }
+
+        List<int[]> playerWins = winningMoves(BLACK, 4);
+        if (!playerWins.isEmpty()
+                && (aiLevel >= 2 || random.nextDouble() >= 0.45)) {
+            return bestCellByScore(playerWins, WHITE);
+        }
+
+        if (aiLevel >= 2) {
+            List<int[]> aiDoubleThreats = doubleThreatMoves(WHITE);
+            if (!aiDoubleThreats.isEmpty()) {
+                return bestCellByScore(aiDoubleThreats, WHITE);
+            }
+        }
+
+        double defenseWeight = aiLevel == 1 ? 0.58 : aiLevel == 2 ? 1.20 : 1.18;
+        double noise = aiLevel == 1 ? 120 : aiLevel == 2 ? 8 : 0;
+        List<ScoredMove> scored = scoreCandidates(WHITE, defenseWeight, noise);
+        if (scored.isEmpty()) {
+            return firstEmptyCell();
+        }
+        if (aiLevel <= 2) {
+            return new int[]{scored.get(0).col, scored.get(0).row};
+        }
+
+        // Hard mode: two-ply lookahead. For every promising AI move, find the
+        // strongest tactical reply available to the player and keep the move
+        // that leaves the least dangerous position.
+        int limit = Math.min(16, scored.size());
+        long bestValue = Long.MIN_VALUE;
+        int[] bestMove = new int[]{scored.get(0).col, scored.get(0).row};
+        long started = System.nanoTime();
+        for (int i = 0; i < limit; i++) {
+            ScoredMove move = scored.get(i);
+            board[move.row][move.col] = WHITE;
+            if (hasFive(move.col, move.row, WHITE)) {
+                board[move.row][move.col] = 0;
+                return new int[]{move.col, move.row};
+            }
+            long opponentThreat = bestReplyScore(BLACK);
+            long value = move.score - (long) (opponentThreat * 0.92);
+            board[move.row][move.col] = 0;
+            if (value > bestValue) {
+                bestValue = value;
+                bestMove = new int[]{move.col, move.row};
+            }
+            if (i >= 5 && System.nanoTime() - started > 150_000_000L) {
+                break;
+            }
+        }
+        return bestMove;
+    }
+
+    private List<ScoredMove> scoreCandidates(int player, double defenseWeight, double noise) {
+        List<int[]> cells = candidateCells();
+        List<ScoredMove> scored = new ArrayList<>();
+        int opponent = player == WHITE ? BLACK : WHITE;
+        for (int[] cell : cells) {
+            long attack = scoreMove(cell[0], cell[1], player);
+            long defend = scoreMove(cell[0], cell[1], opponent);
+            double center = 14 - (Math.abs(cell[0] - 7) + Math.abs(cell[1] - 7));
+            long value = (long) (attack + defend * defenseWeight + center * 2.0
+                    + random.nextDouble() * noise);
+            scored.add(new ScoredMove(cell[0], cell[1], value));
+        }
+        scored.sort((a, b) -> Long.compare(b.score, a.score));
+        return scored;
+    }
+
+    private long bestReplyScore(int player) {
+        if (immediateWin(player) != null) {
+            return WIN_SCORE;
+        }
+        long best = 0;
+        for (int[] cell : candidateCells()) {
+            best = Math.max(best, scoreMove(cell[0], cell[1], player));
+        }
+        return best;
+    }
+
+    private long scoreMove(int col, int row, int player) {
+        board[row][col] = player;
+        long score;
+        if (hasFive(col, row, player)) {
+            score = WIN_SCORE;
+        } else {
+            score = evaluateStone(col, row, player);
+            int wins = countWinningMoves(player, 2);
+            if (wins >= 2) {
+                score += 6_000_000;
+            } else if (wins == 1) {
+                score += 400_000;
+            }
+        }
+        board[row][col] = 0;
+        return score;
+    }
+
+    private int[] immediateWin(int player) {
         for (int y = 0; y < SIZE; y++) {
             for (int x = 0; x < SIZE; x++) {
-                if (board[y][x] != 0) {
-                    continue;
-                }
-                if (winsAt(x, y, BLACK)) {
+                if (board[y][x] == 0 && winsAt(x, y, player)) {
                     return new int[]{x, y};
                 }
-                int attack = evaluatePlacement(x, y, BLACK);
-                int defend = evaluatePlacement(x, y, WHITE);
-                double center = 14 - (Math.abs(x - 7) + Math.abs(y - 7));
-                double score = attack + defend * 1.1 + center * 2.0;
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = new int[]{x, y};
+            }
+        }
+        return null;
+    }
+
+    private List<int[]> winningMoves(int player, int limit) {
+        List<int[]> moves = new ArrayList<>();
+        for (int y = 0; y < SIZE; y++) {
+            for (int x = 0; x < SIZE; x++) {
+                if (board[y][x] == 0) {
+                    board[y][x] = player;
+                    boolean win = hasFive(x, y, player);
+                    board[y][x] = 0;
+                    if (win) {
+                        moves.add(new int[]{x, y});
+                        if (moves.size() >= limit) {
+                            return moves;
+                        }
+                    }
                 }
+            }
+        }
+        return moves;
+    }
+
+    private int countWinningMoves(int player, int limit) {
+        int count = 0;
+        for (int y = 0; y < SIZE; y++) {
+            for (int x = 0; x < SIZE; x++) {
+                if (board[y][x] == 0) {
+                    board[y][x] = player;
+                    boolean win = hasFive(x, y, player);
+                    board[y][x] = 0;
+                    if (win && ++count >= limit) {
+                        return count;
+                    }
+                }
+            }
+        }
+        return count;
+    }
+
+    private List<int[]> doubleThreatMoves(int player) {
+        List<int[]> moves = new ArrayList<>();
+        for (int[] cell : candidateCells()) {
+            board[cell[1]][cell[0]] = player;
+            int wins = countWinningMoves(player, 2);
+            board[cell[1]][cell[0]] = 0;
+            if (wins >= 2) {
+                moves.add(cell);
+            }
+        }
+        return moves;
+    }
+
+    private int[] bestCellByScore(List<int[]> cells, int player) {
+        int[] best = cells.get(0);
+        long bestScore = Long.MIN_VALUE;
+        for (int[] cell : cells) {
+            long score = scoreMove(cell[0], cell[1], player);
+            if (score > bestScore) {
+                bestScore = score;
+                best = cell;
             }
         }
         return best;
     }
 
-    private int[] chooseAiMove() {
-        // 1. Win immediately if possible.
-        for (int y = 0; y < SIZE; y++) {
-            for (int x = 0; x < SIZE; x++) {
-                if (board[y][x] == 0 && winsAt(x, y, WHITE)) {
-                    return new int[]{x, y};
-                }
-            }
-        }
-        // 2. Block the player's immediate win (easy AI sometimes misses it).
-        if (aiLevel >= 2 || random.nextDouble() < 0.55) {
-            for (int y = 0; y < SIZE; y++) {
-                for (int x = 0; x < SIZE; x++) {
-                    if (board[y][x] == 0 && winsAt(x, y, BLACK)) {
-                        return new int[]{x, y};
-                    }
-                }
-            }
-        }
-
-        boolean[][] candidates = new boolean[SIZE][SIZE];
+    private List<int[]> candidateCells() {
+        boolean[][] marked = new boolean[SIZE][SIZE];
         boolean any = false;
         for (int y = 0; y < SIZE; y++) {
             for (int x = 0; x < SIZE; x++) {
@@ -353,45 +535,37 @@ public final class GomokuScreen extends ScaledScreen {
                         int ny = y + dy;
                         if (nx >= 0 && ny >= 0 && nx < SIZE && ny < SIZE
                                 && board[ny][nx] == 0) {
-                            candidates[ny][nx] = true;
+                            marked[ny][nx] = true;
                             any = true;
                         }
                     }
                 }
             }
         }
-        if (!any) {
+        List<int[]> cells = new ArrayList<>();
+        if (any) {
             for (int y = 0; y < SIZE; y++) {
                 for (int x = 0; x < SIZE; x++) {
-                    if (board[y][x] == 0) {
-                        return new int[]{x, y};
+                    if (marked[y][x]) {
+                        cells.add(new int[]{x, y});
                     }
                 }
             }
-            return null;
+        } else {
+            cells.add(new int[]{SIZE / 2, SIZE / 2});
         }
+        return cells;
+    }
 
-        int[] bestMove = null;
-        double bestScore = -1;
+    private int[] firstEmptyCell() {
         for (int y = 0; y < SIZE; y++) {
             for (int x = 0; x < SIZE; x++) {
-                if (!candidates[y][x]) {
-                    continue;
-                }
-                int attack = evaluatePlacement(x, y, WHITE);
-                int defend = evaluatePlacement(x, y, BLACK);
-                double center = 14 - (Math.abs(x - 7) + Math.abs(y - 7));
-                double defenseWeight = aiLevel == 1 ? 0.58 : aiLevel == 2 ? 1.18 : 1.45;
-                double noise = aiLevel == 1 ? 90 : aiLevel == 2 ? 8 : 0;
-                double score = attack + defend * defenseWeight + center * 2.0
-                        + random.nextDouble() * noise;
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestMove = new int[]{x, y};
+                if (board[y][x] == 0) {
+                    return new int[]{x, y};
                 }
             }
         }
-        return bestMove;
+        return null;
     }
 
     private boolean winsAt(int col, int row, int player) {
@@ -401,53 +575,70 @@ public final class GomokuScreen extends ScaledScreen {
         return win;
     }
 
-    private int evaluatePlacement(int col, int row, int player) {
-        board[row][col] = player;
-        int total = 0;
-        int[][] directions = {{1, 0}, {0, 1}, {1, 1}, {1, -1}};
-        for (int[] dir : directions) {
-            int count = 1;
-            int openEnds = 0;
-
-            int x = col + dir[0];
-            int y = row + dir[1];
-            while (x >= 0 && y >= 0 && x < SIZE && y < SIZE && board[y][x] == player) {
-                count++;
-                x += dir[0];
-                y += dir[1];
+    /**
+     * Evaluates the four lines through a just-placed stone using both contiguous
+     * runs and broken patterns such as 11011 / 011010.
+     */
+    private long evaluateStone(int col, int row, int player) {
+        long total = 0;
+        int openThrees = 0;
+        int fours = 0;
+        int opponent = player == WHITE ? BLACK : WHITE;
+        for (int[] dir : DIRECTIONS) {
+            char[] chars = new char[9];
+            for (int i = -4; i <= 4; i++) {
+                int x = col + dir[0] * i;
+                int y = row + dir[1] * i;
+                if (x < 0 || y < 0 || x >= SIZE || y >= SIZE || board[y][x] == opponent) {
+                    chars[i + 4] = '2';
+                } else if (board[y][x] == player) {
+                    chars[i + 4] = '1';
+                } else {
+                    chars[i + 4] = '0';
+                }
             }
-            if (x >= 0 && y >= 0 && x < SIZE && y < SIZE && board[y][x] == 0) {
-                openEnds++;
+            String line = new String(chars);
+            long score;
+            if (line.contains("11111")) {
+                score = WIN_SCORE;
+            } else if (line.contains("011110")) {
+                score = 1_000_000;
+                fours++;
+            } else if (containsAny(line, FOUR_PATTERNS)) {
+                score = 100_000;
+                fours++;
+            } else if (containsAny(line, OPEN_THREE_PATTERNS)) {
+                score = 14_000;
+                openThrees++;
+            } else if (containsAny(line, THREE_PATTERNS)) {
+                score = 2_400;
+            } else if (containsAny(line, OPEN_TWO_PATTERNS)) {
+                score = 320;
+            } else if (containsAny(line, TWO_PATTERNS)) {
+                score = 70;
+            } else if (line.indexOf('1') >= 0) {
+                score = 2;
+            } else {
+                score = 0;
             }
-
-            x = col - dir[0];
-            y = row - dir[1];
-            while (x >= 0 && y >= 0 && x < SIZE && y < SIZE && board[y][x] == player) {
-                count++;
-                x -= dir[0];
-                y -= dir[1];
-            }
-            if (x >= 0 && y >= 0 && x < SIZE && y < SIZE && board[y][x] == 0) {
-                openEnds++;
-            }
-
-            total += patternScore(count, openEnds);
+            total += score;
         }
-        board[row][col] = 0;
+        if (openThrees >= 2) {
+            total += 30_000;
+        }
+        if (fours >= 2) {
+            total += 600_000;
+        }
         return total;
     }
 
-    private int patternScore(int count, int openEnds) {
-        if (count >= 5) {
-            return 10_000_000;
+    private static boolean containsAny(String text, String[] patterns) {
+        for (String pattern : patterns) {
+            if (text.contains(pattern)) {
+                return true;
+            }
         }
-        return switch (count) {
-            case 4 -> openEnds == 2 ? 1_000_000 : openEnds == 1 ? 120_000 : 0;
-            case 3 -> openEnds == 2 ? 30_000 : openEnds == 1 ? 3_000 : 0;
-            case 2 -> openEnds == 2 ? 1_000 : openEnds == 1 ? 150 : 0;
-            case 1 -> openEnds == 2 ? 20 : 5;
-            default -> 0;
-        };
+        return false;
     }
 
     private boolean hasFive(int col, int row, int player) {
