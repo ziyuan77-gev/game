@@ -24,7 +24,7 @@ foreach ($tool in @($javac, $jarTool, $jlink, $jpackage)) {
     }
 }
 
-$appVersion = "3.2.0"
+$appVersion = "3.3.0"
 $appName = "CasualGames"
 $assetIcon = Join-Path $root "assets\app.ico"
 $portableDir = Join-Path $root "dist\windows"

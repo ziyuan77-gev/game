@@ -1,11 +1,6 @@
 package com.game.chess;
 
 import com.game.ScaledScreen;
-import com.game.ai.AiSettings;
-import com.game.ai.AiSettingsDialog;
-import com.game.ai.AiTask;
-import com.game.ai.AiThoughtWindow;
-import com.game.ai.DeepSeekClient;
 import com.game.common.HighScores;
 import com.game.common.SoundFx;
 import com.game.ui.Theme;
@@ -115,7 +110,7 @@ public final class ChessScreen extends ScaledScreen {
     private int hoverY = -1;
     private boolean aiThinking;
     private int aiToken;
-    private String aiStatus = "AI: " + AiSettings.statusLabel();
+    private String aiStatus = "AI: 内置";
 
     public ChessScreen(Runnable exitToMenu) {
         super(W, H);
@@ -144,8 +139,6 @@ public final class ChessScreen extends ScaledScreen {
     private void installKeys() {
         bind(KeyEvent.VK_R, "restart", this::newGame);
         bind(KeyEvent.VK_U, "undo", this::undo);
-        bind(KeyEvent.VK_A, "ai", this::openAiSettings);
-        bind(KeyEvent.VK_T, "thought", () -> AiThoughtWindow.showWindow(this));
         bind(KeyEvent.VK_ESCAPE, "menu", () -> {
             if (exitToMenu != null) {
                 exitToMenu.run();
@@ -247,7 +240,7 @@ public final class ChessScreen extends ScaledScreen {
         selectedY = -1;
         selectedMoves.clear();
         lastFromX = lastFromY = lastToX = lastToY = -1;
-        aiStatus = "AI: " + AiSettings.statusLabel();
+        aiStatus = "AI: 内置";
         repaint();
     }
 
@@ -323,53 +316,9 @@ public final class ChessScreen extends ScaledScreen {
         }
         aiThinking = true;
         int token = ++aiToken;
-        if (AiSettings.isDeepSeekReady()) {
-            aiStatus = "DeepSeek 思考中… · " + AiSettings.statusLabel();
-            String fen = fen();
-            List<String> uci = legalUciMoves(BLACK);
-            String notes = "International chess. FEN position; side to move is Black. "
-                    + "Files a-h left to right, ranks 1-8 from White's home edge "
-                    + "(bottom) to Black's home edge (top). Choose a legal UCI move. "
-                    + "Promotion moves must include the lowercase piece letter q.";
-            AiThoughtWindow.begin("国际象棋", "黑方", fen, uci.size(),
-                    AiSettings.getModel(), AiSettings.thinkingLabel());
-            AiTask.run(
-                    () -> DeepSeekClient.chooseMoveDetailed("International chess",
-                            fen, "Black", notes, uci),
-                    result -> {
-                        AiThoughtWindow.finish(result);
-                        applyAiUci(token, result.move);
-                    },
-                    error -> {
-                        AiThoughtWindow.fail("国际象棋", error);
-                        if (token != aiToken || state != State.AI_TURN) {
-                            return;
-                        }
-                        aiStatus = "DeepSeek 失败，改用内置 AI";
-                        repaint();
-                        runBuiltinAi(token);
-                    });
-        } else {
-            aiStatus = "AI: " + AiSettings.statusLabel();
-            repaint();
-            SwingUtilities.invokeLater(() -> runBuiltinAi(token));
-        }
-    }
-
-    private void applyAiUci(int token, String uci) {
-        if (token != aiToken || state != State.AI_TURN) {
-            return;
-        }
-        Move move = findMoveByUci(BLACK, uci);
-        if (move == null) {
-            aiStatus = "DeepSeek 返回非法着法，改用内置 AI";
-            repaint();
-            runBuiltinAi(token);
-            return;
-        }
-        aiThinking = false;
-        makeMove(move);
-        afterAiMove();
+        aiStatus = "AI 思考中…";
+        repaint();
+        SwingUtilities.invokeLater(() -> runBuiltinAi(token));
     }
 
     private void runBuiltinAi(int token) {
@@ -407,14 +356,8 @@ public final class ChessScreen extends ScaledScreen {
             SoundFx.play("lose");
         } else {
             state = State.PLAYER_TURN;
-            aiStatus = "AI: " + AiSettings.statusLabel();
+            aiStatus = "AI: 内置";
         }
-        repaint();
-    }
-
-    private void openAiSettings() {
-        AiSettingsDialog.show(this);
-        aiStatus = "AI: " + AiSettings.statusLabel();
         repaint();
     }
 
@@ -436,7 +379,7 @@ public final class ChessScreen extends ScaledScreen {
         state = State.PLAYER_TURN;
         selectedX = selectedY = -1;
         selectedMoves.clear();
-        aiStatus = "AI: " + AiSettings.statusLabel();
+        aiStatus = "AI: 内置";
         SoundFx.play("click");
         repaint();
     }
@@ -720,112 +663,47 @@ public final class ChessScreen extends ScaledScreen {
         return x >= 0 && y >= 0 && x < 8 && y < 8;
     }
 
-    private String fen() {
-        StringBuilder out = new StringBuilder();
-        for (int y = 0; y < 8; y++) {
-            int empty = 0;
-            for (int x = 0; x < 8; x++) {
-                int piece = board[y][x];
-                if (piece == 0) {
-                    empty++;
-                } else {
-                    if (empty > 0) {
-                        out.append(empty);
-                        empty = 0;
-                    }
-                    out.append(pieceChar(piece));
-                }
-            }
-            if (empty > 0) out.append(empty);
-            if (y < 7) out.append('/');
-        }
-        out.append(sideToMove == WHITE ? " w " : " b ");
-        if (!castle[0] && !castle[1] && !castle[2] && !castle[3]) {
-            out.append('-');
-        } else {
-            if (castle[0]) out.append('K');
-            if (castle[1]) out.append('Q');
-            if (castle[2]) out.append('k');
-            if (castle[3]) out.append('q');
-        }
-        out.append(' ');
-        if (epX >= 0) {
-            out.append((char) ('a' + epX)).append(8 - epY);
-        } else {
-            out.append('-');
-        }
-        out.append(" 0 1");
-        return out.toString();
-    }
-
-    private char pieceChar(int piece) {
-        int type = Math.abs(piece);
-        char c = switch (type) {
-            case PAWN -> 'P';
-            case KNIGHT -> 'N';
-            case BISHOP -> 'B';
-            case ROOK -> 'R';
-            case QUEEN -> 'Q';
-            default -> 'K';
-        };
-        return piece > 0 ? c : Character.toLowerCase(c);
-    }
-
-    private List<String> legalUciMoves(int side) {
-        List<String> result = new ArrayList<>();
-        for (Move move : legalMoves(side)) {
-            String uci = "" + (char) ('a' + move.fromX) + (8 - move.fromY)
-                    + (char) ('a' + move.toX) + (8 - move.toY)
-                    + (move.special == 3 ? "q" : "");
-            result.add(uci);
-        }
-        return result;
-    }
-
-    private Move findMoveByUci(int side, String uci) {
-        if (uci == null) return null;
-        String wanted = uci.trim().toLowerCase();
-        for (Move move : legalMoves(side)) {
-            String code = "" + (char) ('a' + move.fromX) + (8 - move.fromY)
-                    + (char) ('a' + move.toX) + (8 - move.toY)
-                    + (move.special == 3 ? "q" : "");
-            if (code.equalsIgnoreCase(wanted)) {
-                return move;
-            }
-        }
-        return null;
-    }
-
     private Move findBestMove(int side) {
-        int depth = switch (AiSettings.getThinking()) {
-            case "fast" -> 1;
-            case "deep" -> 3;
-            default -> 2;
-        };
-        long deadline = System.nanoTime() + 950_000_000L;
+        long deadline = System.nanoTime() + 1_300_000_000L;
         List<Move> moves = legalMoves(side);
         if (moves.isEmpty()) return null;
         moves.sort(Comparator.comparingInt(m -> -captureValue(m)));
         Move best = moves.get(0);
-        long bestValue = Long.MIN_VALUE;
-        for (Move move : moves) {
-            Snapshot snapshot = captureSnapshot();
-            applyMoveOnly(move);
-            long value = -alphaBeta(depth - 1, -side, -WIN_SCORE, WIN_SCORE, deadline);
-            restore(snapshot);
-            value += random.nextInt(3);
-            if (value > bestValue) {
-                bestValue = value;
-                best = move;
+        for (int depth = 1; depth <= 4; depth++) {
+            Move depthBest = null;
+            long depthBestValue = Long.MIN_VALUE;
+            boolean complete = true;
+            List<Move> ordered = new ArrayList<>(moves);
+            ordered.remove(best);
+            ordered.add(0, best);
+            for (Move move : ordered) {
+                Snapshot snapshot = captureSnapshot();
+                applyMoveOnly(move);
+                long value = -alphaBeta(depth - 1, -side, -WIN_SCORE, WIN_SCORE, deadline);
+                restore(snapshot);
+                value += random.nextInt(3);
+                if (value > depthBestValue) {
+                    depthBestValue = value;
+                    depthBest = move;
+                }
+                if (System.nanoTime() > deadline) {
+                    complete = false;
+                    break;
+                }
             }
-            if (System.nanoTime() > deadline) break;
+            if (depthBest != null) {
+                best = depthBest;
+            }
+            if (!complete) {
+                break;
+            }
         }
         return best;
     }
 
     private long alphaBeta(int depth, int side, long alpha, long beta, long deadline) {
         if (System.nanoTime() > deadline) return evaluate(side);
-        if (depth <= 0) return evaluate(side);
+        if (depth <= 0) return quiescence(side, alpha, beta, deadline, 2);
         List<Move> moves = legalMoves(side);
         if (moves.isEmpty()) {
             return isInCheck(side) ? -WIN_SCORE + (4 - depth) : 0;
@@ -845,6 +723,33 @@ public final class ChessScreen extends ScaledScreen {
         return best;
     }
 
+    private long quiescence(int side, long alpha, long beta, long deadline, int qdepth) {
+        long standPat = evaluate(side);
+        if (qdepth <= 0 || System.nanoTime() > deadline) return standPat;
+        if (standPat >= beta) return standPat;
+        if (standPat > alpha) alpha = standPat;
+        List<Move> captures = new ArrayList<>();
+        for (Move move : legalMoves(side)) {
+            if (board[move.toY][move.toX] != 0 || move.special == 2
+                    || move.special == 3) {
+                captures.add(move);
+            }
+        }
+        captures.sort(Comparator.comparingInt(m -> -captureValue(m)));
+        long best = standPat;
+        for (Move move : captures) {
+            Snapshot snapshot = captureSnapshot();
+            applyMoveOnly(move);
+            long value = -quiescence(-side, -beta, -alpha, deadline, qdepth - 1);
+            restore(snapshot);
+            if (value > best) best = value;
+            if (best > alpha) alpha = best;
+            if (alpha >= beta) break;
+            if (System.nanoTime() > deadline) break;
+        }
+        return best;
+    }
+
     private int captureValue(Move move) {
         int captured = board[move.toY][move.toX];
         return captured == 0 ? 0 : pieceValue(Math.abs(captured));
@@ -852,6 +757,8 @@ public final class ChessScreen extends ScaledScreen {
 
     private long evaluate(int side) {
         long white = 0;
+        int whiteBishops = 0;
+        int blackBishops = 0;
         for (int y = 0; y < 8; y++) {
             for (int x = 0; x < 8; x++) {
                 int piece = board[y][x];
@@ -859,13 +766,23 @@ public final class ChessScreen extends ScaledScreen {
                 int type = Math.abs(piece);
                 long value = pieceValue(type);
                 if (type == PAWN) {
-                    value += (piece > 0 ? 6 - y : y - 1) * 8;
+                    int advance = piece > 0 ? 6 - y : y - 1;
+                    value += advance * 10;
+                    if (x >= 2 && x <= 5) value += 8;
                 } else if (type == KNIGHT || type == BISHOP) {
-                    value += 8 - (Math.abs(x - 3.5) + Math.abs(y - 3.5)) * 3;
+                    value += (int) ((7 - (Math.abs(x - 3.5) + Math.abs(y - 3.5))) * 4);
+                    if (type == BISHOP) {
+                        if (piece > 0) whiteBishops++; else blackBishops++;
+                    }
+                } else if (type == ROOK) {
+                    if (piece > 0 && y == 1) value += 18;
+                    if (piece < 0 && y == 6) value += 18;
                 }
                 white += Integer.signum(piece) * value;
             }
         }
+        if (whiteBishops >= 2) white += 30;
+        if (blackBishops >= 2) white -= 30;
         return white * side;
     }
 
@@ -1018,9 +935,9 @@ public final class ChessScreen extends ScaledScreen {
         if (state == State.PLAYER_WON) text = "白方胜！ · 按 R 再来一局";
         else if (state == State.AI_WON) text = "黑方胜 · 按 R 再来一局";
         else if (state == State.DRAW) text = "和棋 · 按 R 再来一局";
-        else if (state == State.AI_TURN) text = aiThinking ? aiStatus : "AI 回合";
+        else if (state == State.AI_TURN) text = aiThinking ? "AI 思考中…" : "AI 回合";
         else text = "白方行棋" + (isInCheck(WHITE) ? " · 将军！" : "")
-                    + "   ·   " + (aiThinking ? aiStatus : "AI: " + AiSettings.statusLabel());
+                    + "   ·   AI: 内置";
         g.setFont(Theme.regular(10));
         g.setColor(Theme.alpha(Theme.MUTED, 220));
         Theme.drawCentered(g, text, W / 2.0, 770);
@@ -1064,7 +981,7 @@ public final class ChessScreen extends ScaledScreen {
         g.setFont(Theme.regular(11));
         g.setColor(Theme.alpha(Theme.MUTED, 180));
         Theme.drawCentered(g,
-                "点击选子 / 落子   ·   U 撤销   ·   R 重开   ·   A AI 设置   ·   T 思考过程/Token   ·   Esc 菜单",
+                "点击选子 / 落子   ·   U 撤销   ·   R 重开   ·   Esc 菜单",
                 W / 2.0, 790);
     }
 }

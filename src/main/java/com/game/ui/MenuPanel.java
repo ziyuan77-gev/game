@@ -1,8 +1,6 @@
 package com.game.ui;
 
 import com.game.ScaledScreen;
-import com.game.ai.AiSettings;
-import com.game.ai.AiSettingsDialog;
 import com.game.common.SoundFx;
 
 import javax.swing.AbstractAction;
@@ -102,9 +100,9 @@ public final class MenuPanel extends ScaledScreen {
             "3 尺寸 · 可解 · 计步",
             "随机迷宫 · 金币 · 提示",
             "四色序列 · 逐渐加速",
-            "完整规则 · 红方先行",
-            "完整规则 · 白方先行",
-            "9×9 · 贴目 6.5"
+            "完整规则 · 强化 AI",
+            "王车易位 · 强化 AI",
+            "9×9 · 战术 AI"
     };
     private static final Color[] ACCENTS = {
             Theme.GREEN, Theme.ORANGE, Theme.PURPLE, Theme.YELLOW,
@@ -136,7 +134,6 @@ public final class MenuPanel extends ScaledScreen {
     private int hoverCategory = -1;
     private int hoverCard = -1;
     private int pressedCard = -1;
-    private boolean hoverSettings;
 
     public MenuPanel(Runnable... actions) {
         super(DESIGN_WIDTH, DESIGN_HEIGHT);
@@ -154,7 +151,6 @@ public final class MenuPanel extends ScaledScreen {
         }
         bind(KeyEvent.VK_LEFT, "prev-category", () -> setCategory(category - 1));
         bind(KeyEvent.VK_RIGHT, "next-category", () -> setCategory(category + 1));
-        bind(KeyEvent.VK_A, "ai-settings", this::openAiSettings);
     }
 
     @Override
@@ -163,7 +159,6 @@ public final class MenuPanel extends ScaledScreen {
         hoverCategory = -1;
         hoverCard = -1;
         pressedCard = -1;
-        hoverSettings = false;
         setCursor(Cursor.getDefaultCursor());
         SwingUtilities.invokeLater(this::requestFocusInWindow);
         rebuildSlots();
@@ -199,8 +194,7 @@ public final class MenuPanel extends ScaledScreen {
             public void mouseExited(MouseEvent event) {
                 hoverCard = -1;
                 hoverCategory = -1;
-                hoverSettings = false;
-                setCursor(Cursor.getDefaultCursor());
+                        setCursor(Cursor.getDefaultCursor());
                 repaint();
             }
 
@@ -208,10 +202,6 @@ public final class MenuPanel extends ScaledScreen {
             public void mousePressed(MouseEvent event) {
                 requestFocusInWindow();
                 Point2D point = toDesign(event.getPoint());
-                if (settingsRect().contains(point)) {
-                    openAiSettings();
-                    return;
-                }
                 int tab = categoryAt(point);
                 if (tab >= 0) {
                     setCategory(tab);
@@ -241,22 +231,16 @@ public final class MenuPanel extends ScaledScreen {
 
     private void updateHover(MouseEvent event) {
         Point2D point = toDesign(event.getPoint());
-        boolean settings = settingsRect().contains(point);
-        int tab = settings ? -1 : categoryAt(point);
-        int card = settings || tab >= 0 ? -1 : cardAt(point);
-        if (settings != hoverSettings || tab != hoverCategory || card != hoverCard) {
-            hoverSettings = settings;
+        int tab = categoryAt(point);
+        int card = tab >= 0 ? -1 : cardAt(point);
+        if (tab != hoverCategory || card != hoverCard) {
             hoverCategory = tab;
             hoverCard = card;
-            setCursor(settings || tab >= 0 || card >= 0
+            setCursor(tab >= 0 || card >= 0
                     ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
                     : Cursor.getDefaultCursor());
             repaint();
         }
-    }
-
-    private Rectangle2D.Double settingsRect() {
-        return new Rectangle2D.Double(814, 22, 116, 36);
     }
 
     private int categoryAt(Point2D point) {
@@ -320,11 +304,6 @@ public final class MenuPanel extends ScaledScreen {
             return;
         }
         actions[slots.get(slotIndex).gameIndex].run();
-    }
-
-    private void openAiSettings() {
-        AiSettingsDialog.show(this);
-        repaint();
     }
 
     @Override
@@ -401,19 +380,6 @@ public final class MenuPanel extends ScaledScreen {
         Theme.drawCentered(g, "街机 · 益智 · 棋类 · 记忆  |  十九款游戏随时开玩",
                 DESIGN_WIDTH / 2.0, 116);
 
-        Shape settings = settingsRect();
-        g.setColor(Theme.alpha(hoverSettings ? Theme.CYAN : Theme.PANEL,
-                hoverSettings ? 45 : 175));
-        g.fill(settings);
-        g.setColor(Theme.alpha(Theme.CYAN, hoverSettings ? 150 : 55));
-        g.setStroke(new BasicStroke(1f));
-        g.draw(settings);
-        g.setFont(Theme.bold(11));
-        g.setColor(Theme.CYAN);
-        Theme.drawCentered(g, "AI 设置", 872, 44);
-        g.setFont(Theme.regular(8));
-        g.setColor(Theme.alpha(Theme.MUTED, 190));
-        Theme.drawRight(g, AiSettings.statusLabel(), 928, 74);
     }
 
     private void drawCategoryTabs(Graphics2D g) {
@@ -944,12 +910,12 @@ public final class MenuPanel extends ScaledScreen {
         g.setFont(Theme.regular(11));
         g.setColor(Theme.alpha(Theme.MUTED, 190));
         Theme.drawCentered(g,
-                "← → 切换分类  ·  键盘 1-8 进入游戏  ·  棋类游戏支持 DeepSeek / 内置 AI  ·  最高分自动保存",
+                "← → 切换分类  ·  键盘 1-8 进入游戏  ·  棋类游戏内置 AI  ·  最高分自动保存",
                 DESIGN_WIDTH / 2.0, 752);
         g.setFont(Theme.regular(10));
         g.setColor(Theme.alpha(Theme.DIM, 205));
         Theme.drawCentered(g,
-                "JAVA SWING  ·  OFFLINE  ·  19 GAMES  ·  v3.2",
+                "JAVA SWING  ·  OFFLINE  ·  19 GAMES  ·  v3.3",
                 DESIGN_WIDTH / 2.0, 776);
     }
 }

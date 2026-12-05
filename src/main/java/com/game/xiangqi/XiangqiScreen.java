@@ -1,11 +1,6 @@
 package com.game.xiangqi;
 
 import com.game.ScaledScreen;
-import com.game.ai.AiSettings;
-import com.game.ai.AiSettingsDialog;
-import com.game.ai.AiTask;
-import com.game.ai.AiThoughtWindow;
-import com.game.ai.DeepSeekClient;
 import com.game.common.HighScores;
 import com.game.common.SoundFx;
 import com.game.ui.Theme;
@@ -37,7 +32,7 @@ import java.util.Random;
 
 /**
  * Chinese chess (Xiangqi) with complete piece movement, check detection, a
- * built-in alpha-beta opponent and optional DeepSeek play.
+ * built-in alpha-beta opponent.
  */
 public final class XiangqiScreen extends ScaledScreen {
 
@@ -98,7 +93,7 @@ public final class XiangqiScreen extends ScaledScreen {
     private int lastToY = -1;
     private boolean aiThinking;
     private int aiToken;
-    private String aiStatus = "AI: " + AiSettings.statusLabel();
+    private String aiStatus = "AI: 内置";
 
     public XiangqiScreen(Runnable exitToMenu) {
         super(W, H);
@@ -127,8 +122,6 @@ public final class XiangqiScreen extends ScaledScreen {
     private void installKeys() {
         bind(KeyEvent.VK_R, "restart", this::newGame);
         bind(KeyEvent.VK_U, "undo", this::undo);
-        bind(KeyEvent.VK_A, "ai", this::openAiSettings);
-        bind(KeyEvent.VK_T, "thought-window", () -> AiThoughtWindow.showWindow(this));
         bind(KeyEvent.VK_ESCAPE, "menu", () -> {
             if (exitToMenu != null) {
                 exitToMenu.run();
@@ -240,7 +233,7 @@ public final class XiangqiScreen extends ScaledScreen {
         lastFromY = -1;
         lastToX = -1;
         lastToY = -1;
-        aiStatus = "AI: " + AiSettings.statusLabel();
+        aiStatus = "AI: 内置";
         repaint();
     }
 
@@ -312,53 +305,9 @@ public final class XiangqiScreen extends ScaledScreen {
         aiThinking = true;
         aiToken++;
         int token = aiToken;
-        if (AiSettings.isDeepSeekReady()) {
-            aiStatus = "DeepSeek 思考中… · " + AiSettings.statusLabel();
-            String boardText = boardText();
-            String notes = "Chinese chess (Xiangqi). Red pieces are uppercase, "
-                    + "black lowercase. Files a-i run left to right; ranks 0-9 run "
-                    + "from red's home edge (bottom) to black's home edge (top). "
-                    + "Black is the AI; choose a legal move in from-to coordinate form.";
-            List<String> legalStrings = legalMoveStrings(BLACK);
-            AiThoughtWindow.begin("中国象棋", "黑方", boardText, legalStrings.size(),
-                    AiSettings.getModel(), AiSettings.thinkingLabel());
-            AiTask.run(
-                    () -> DeepSeekClient.chooseMoveDetailed("Chinese chess (Xiangqi)",
-                            boardText, "Black", notes, legalStrings),
-                    result -> {
-                        AiThoughtWindow.finish(result);
-                        applyAiString(token, result.move);
-                    },
-                    error -> {
-                        AiThoughtWindow.fail("中国象棋", error);
-                        if (token != aiToken || state != State.AI_TURN) {
-                            return;
-                        }
-                        aiStatus = "DeepSeek 失败，改用内置 AI";
-                        repaint();
-                        runBuiltinAi(token);
-                    });
-        } else {
-            aiStatus = "AI: " + AiSettings.statusLabel();
-            repaint();
-            SwingUtilities.invokeLater(() -> runBuiltinAi(token));
-        }
-    }
-
-    private void applyAiString(int token, String moveString) {
-        if (token != aiToken || state != State.AI_TURN) {
-            return;
-        }
-        Move move = findMoveByString(BLACK, moveString);
-        if (move == null) {
-            aiStatus = "DeepSeek 返回非法着法，改用内置 AI";
-            repaint();
-            runBuiltinAi(token);
-            return;
-        }
-        aiThinking = false;
-        makeMove(move);
-        afterAiMove();
+        aiStatus = "AI 思考中…";
+        repaint();
+        SwingUtilities.invokeLater(() -> runBuiltinAi(token));
     }
 
     private void runBuiltinAi(int token) {
@@ -392,14 +341,8 @@ public final class XiangqiScreen extends ScaledScreen {
             SoundFx.play("lose");
         } else {
             state = State.PLAYER_TURN;
-            aiStatus = "AI: " + AiSettings.statusLabel();
+            aiStatus = "AI: 内置";
         }
-        repaint();
-    }
-
-    private void openAiSettings() {
-        AiSettingsDialog.show(this);
-        aiStatus = "AI: " + AiSettings.statusLabel();
         repaint();
     }
 
@@ -423,7 +366,7 @@ public final class XiangqiScreen extends ScaledScreen {
         selectedX = -1;
         selectedY = -1;
         selectedMoves.clear();
-        aiStatus = "AI: " + AiSettings.statusLabel();
+        aiStatus = "AI: 内置";
         SoundFx.play("click");
         repaint();
     }
@@ -678,80 +621,43 @@ public final class XiangqiScreen extends ScaledScreen {
         return side == RED ? y >= 5 : y <= 4;
     }
 
-    private String boardText() {
-        StringBuilder out = new StringBuilder();
-        char[] red = {'?', 'K', 'A', 'B', 'N', 'R', 'C', 'P'};
-        char[] black = {'?', 'k', 'a', 'b', 'n', 'r', 'c', 'p'};
-        for (int y = 0; y < 10; y++) {
-            for (int x = 0; x < 9; x++) {
-                int piece = board[y][x];
-                if (piece == 0) {
-                    out.append('.');
-                } else if (piece > 0) {
-                    out.append(red[Math.abs(piece)]);
-                } else {
-                    out.append(black[Math.abs(piece)]);
-                }
-            }
-            out.append('\n');
-        }
-        return out.toString();
-    }
-
-    private List<String> legalMoveStrings(int side) {
-        List<String> result = new ArrayList<>();
-        for (Move move : legalMoves(side)) {
-            result.add(moveString(move));
-        }
-        return result;
-    }
-
-    private String moveString(Move move) {
-        return "" + (char) ('a' + move.fromX) + (9 - move.fromY)
-                + (char) ('a' + move.toX) + (9 - move.toY);
-    }
-
-    private Move findMoveByString(int side, String text) {
-        if (text == null) {
-            return null;
-        }
-        String wanted = text.trim().toLowerCase();
-        for (Move move : legalMoves(side)) {
-            if (moveString(move).equalsIgnoreCase(wanted)) {
-                return move;
-            }
-        }
-        return null;
-    }
-
     private Move findBestMove(int side) {
-        int depth = switch (AiSettings.getThinking()) {
-            case "fast" -> 1;
-            case "deep" -> 3;
-            default -> 2;
-        };
-        long deadline = System.nanoTime() + 950_000_000L;
+        long deadline = System.nanoTime() + 1_300_000_000L;
         List<Move> moves = legalMoves(side);
         if (moves.isEmpty()) {
             return null;
         }
         moves.sort(Comparator.comparingInt(m -> -captureValue(m)));
         Move best = moves.get(0);
-        long bestValue = Long.MIN_VALUE;
-        for (Move move : moves) {
-            int piece = board[move.fromY][move.fromX];
-            int captured = board[move.toY][move.toX];
-            board[move.toY][move.toX] = piece;
-            board[move.fromY][move.fromX] = 0;
-            long value = -alphaBeta(depth - 1, -side, -WIN_SCORE, WIN_SCORE, deadline);
-            board[move.fromY][move.fromX] = piece;
-            board[move.toY][move.toX] = captured;
-            value += random.nextInt(3);
-            if (value > bestValue) {
-                bestValue = value;
-                best = move;
+        for (int depth = 1; depth <= 4; depth++) {
+            Move depthBest = null;
+            long depthBestValue = Long.MIN_VALUE;
+            boolean complete = true;
+            List<Move> ordered = new ArrayList<>(moves);
+            ordered.remove(best);
+            ordered.add(0, best);
+            for (Move move : ordered) {
+                int piece = board[move.fromY][move.fromX];
+                int captured = board[move.toY][move.toX];
+                board[move.toY][move.toX] = piece;
+                board[move.fromY][move.fromX] = 0;
+                long value = -alphaBeta(depth - 1, -side, -WIN_SCORE, WIN_SCORE, deadline);
+                board[move.fromY][move.fromX] = piece;
+                board[move.toY][move.toX] = captured;
+                value += random.nextInt(3);
+                if (value > depthBestValue) {
+                    depthBestValue = value;
+                    depthBest = move;
+                }
+                if (System.nanoTime() > deadline) {
+                    complete = false;
+                    break;
+                }
             }
-            if (System.nanoTime() > deadline) {
+            if (depthBest != null) {
+                best = depthBest;
+            }
+            if (!complete) {
                 break;
             }
         }
@@ -1011,10 +917,10 @@ public final class XiangqiScreen extends ScaledScreen {
         } else if (state == State.AI_WON) {
             text = "黑方胜 · 按 R 再来一局";
         } else if (state == State.AI_TURN) {
-            text = aiThinking ? aiStatus : "AI 回合";
+            text = aiThinking ? "AI 思考中…" : "AI 回合";
         } else {
             text = "红方行棋" + (isInCheck(RED) ? " · 将军！" : "")
-                    + "   ·   " + (aiThinking ? aiStatus : "AI: " + AiSettings.statusLabel());
+                    + "   ·   AI: 内置";
         }
         g.setFont(Theme.regular(10));
         g.setColor(Theme.alpha(Theme.MUTED, 220));
@@ -1060,7 +966,7 @@ public final class XiangqiScreen extends ScaledScreen {
         g.setFont(Theme.regular(11));
         g.setColor(Theme.alpha(Theme.MUTED, 180));
         Theme.drawCentered(g,
-                "点击选子 / 落子   ·   U 撤销   ·   R 重开   ·   A AI 设置   ·   T 思考过程/Token   ·   Esc 菜单",
+                "点击选子 / 落子   ·   U 撤销   ·   R 重开   ·   Esc 菜单",
                 W / 2.0, 790);
     }
 }

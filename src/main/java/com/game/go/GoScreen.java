@@ -1,11 +1,6 @@
 package com.game.go;
 
 import com.game.ScaledScreen;
-import com.game.ai.AiSettings;
-import com.game.ai.AiSettingsDialog;
-import com.game.ai.AiTask;
-import com.game.ai.AiThoughtWindow;
-import com.game.ai.DeepSeekClient;
 import com.game.common.HighScores;
 import com.game.common.SoundFx;
 import com.game.ui.Theme;
@@ -36,7 +31,7 @@ import java.util.Random;
 
 /**
  * 9x9 Go with captures, suicide/ko rules, pass and area scoring, a lightweight
- * built-in opponent and optional DeepSeek play.
+ * built-in opponent.
  */
 public final class GoScreen extends ScaledScreen {
 
@@ -54,7 +49,6 @@ public final class GoScreen extends ScaledScreen {
     private static final int GRID_Y = 152;
     private static final double KOMI = 6.5;
     private static final String WINS_KEY = "go_wins";
-    private static final char[] FILES = {'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J'};
 
     private enum State { PLAYER_TURN, AI_TURN, GAME_OVER }
 
@@ -100,7 +94,7 @@ public final class GoScreen extends ScaledScreen {
     private int hoverY = -1;
     private boolean aiThinking;
     private int aiToken;
-    private String aiStatus = "AI: " + AiSettings.statusLabel();
+    private String aiStatus = "AI: 内置";
     private int blackScore;
     private int whiteScore;
     private boolean blackWon;
@@ -133,8 +127,6 @@ public final class GoScreen extends ScaledScreen {
         bind(KeyEvent.VK_P, "pass", this::playerPass);
         bind(KeyEvent.VK_U, "undo", this::undo);
         bind(KeyEvent.VK_R, "restart", this::newGame);
-        bind(KeyEvent.VK_A, "ai", this::openAiSettings);
-        bind(KeyEvent.VK_T, "thought", () -> AiThoughtWindow.showWindow(this));
         bind(KeyEvent.VK_ESCAPE, "menu", () -> {
             if (exitToMenu != null) {
                 exitToMenu.run();
@@ -228,7 +220,7 @@ public final class GoScreen extends ScaledScreen {
         lastX = lastY = -1;
         blackScore = whiteScore = 0;
         blackWon = false;
-        aiStatus = "AI: " + AiSettings.statusLabel();
+        aiStatus = "AI: 内置";
         repaint();
     }
 
@@ -278,7 +270,7 @@ public final class GoScreen extends ScaledScreen {
         } else {
             side = BLACK;
             state = State.PLAYER_TURN;
-            aiStatus = "AI: " + AiSettings.statusLabel();
+            aiStatus = "AI: 内置";
             repaint();
         }
     }
@@ -287,72 +279,9 @@ public final class GoScreen extends ScaledScreen {
         if (state != State.AI_TURN) return;
         aiThinking = true;
         int token = ++aiToken;
-        if (AiSettings.isDeepSeekReady()) {
-            aiStatus = "DeepSeek 思考中… · " + AiSettings.statusLabel();
-            String boardText = boardString(board);
-            List<String> legal = legalMoveStrings(WHITE);
-            String notes = "Go on a 9x9 board. Black stones are B, white W, empty '.'."
-                    + " Rows are listed from rank 9 at the top to rank 1 at the bottom."
-                    + " Files A-J skip I. Komi is 6.5 for White. White is the AI."
-                    + " Choose a legal point (e.g. E5) or pass.";
-            AiThoughtWindow.begin("围棋 9×9", "白方", boardText, legal.size(),
-                    AiSettings.getModel(), AiSettings.thinkingLabel());
-            AiTask.run(
-                    () -> DeepSeekClient.chooseMoveDetailed("Go (9x9)", boardText,
-                            "White", notes, legal),
-                    result -> {
-                        AiThoughtWindow.finish(result);
-                        applyAiMove(token, result.move);
-                    },
-                    error -> {
-                        AiThoughtWindow.fail("围棋", error);
-                        if (token != aiToken || state != State.AI_TURN) return;
-                        aiStatus = "DeepSeek 失败，改用内置 AI";
-                        repaint();
-                        runBuiltinAi(token);
-                    });
-        } else {
-            aiStatus = "AI: " + AiSettings.statusLabel();
-            repaint();
-            SwingUtilities.invokeLater(() -> runBuiltinAi(token));
-        }
-    }
-
-    private void applyAiMove(int token, String move) {
-        if (token != aiToken || state != State.AI_TURN) return;
-        aiThinking = false;
-        if ("pass".equalsIgnoreCase(move)) {
-            pushSnapshot();
-            pass(WHITE);
-            return;
-        }
-        int[] cell = parseMove(move);
-        if (cell == null) {
-            aiStatus = "DeepSeek 返回非法着法，改用内置 AI";
-            repaint();
-            runBuiltinAi(token);
-            return;
-        }
-        Result result = playMove(board, cell[0], cell[1], WHITE, positions);
-        if (result == null) {
-            aiStatus = "DeepSeek 返回非法着法，改用内置 AI";
-            repaint();
-            runBuiltinAi(token);
-            return;
-        }
-        pushSnapshot();
-        board = result.board;
-        whiteCaptures += result.captured;
-        moves++;
-        consecutivePasses = 0;
-        lastX = cell[0];
-        lastY = cell[1];
-        positions.add(boardString(board));
-        side = BLACK;
-        state = State.PLAYER_TURN;
-        aiStatus = "AI: " + AiSettings.statusLabel();
-        SoundFx.play(result.captured > 0 ? "click" : "place");
+        aiStatus = "AI 思考中…";
         repaint();
+        SwingUtilities.invokeLater(() -> runBuiltinAi(token));
     }
 
     private void runBuiltinAi(int token) {
@@ -361,6 +290,7 @@ public final class GoScreen extends ScaledScreen {
         int[] move = chooseBuiltinMove();
         if (token != aiToken || state != State.AI_TURN) return;
         aiThinking = false;
+        aiStatus = "AI: 内置";
         if (move == null) {
             pushSnapshot();
             pass(WHITE);
@@ -387,33 +317,108 @@ public final class GoScreen extends ScaledScreen {
     }
 
     private int[] chooseBuiltinMove() {
-        List<int[]> legal = new ArrayList<>();
-        int bestScore = Integer.MIN_VALUE;
         int[] best = null;
+        int bestScore = Integer.MIN_VALUE;
+        int whiteAtariBefore = atariGroups(board, WHITE);
+        int blackAtariBefore = atariGroups(board, BLACK);
         for (int y = 0; y < N; y++) {
             for (int x = 0; x < N; x++) {
-                if (board[y][x] != 0) continue;
+                if (board[y][x] != 0 || isOwnEye(board, x, y, WHITE)) {
+                    continue;
+                }
                 Result result = playMove(board, x, y, WHITE, positions);
                 if (result == null) continue;
-                legal.add(new int[]{x, y});
-                int groupLiberties = libertiesAt(result.board, x, y, WHITE);
-                int score = result.captured * 35 + groupLiberties * 4;
-                if (groupLiberties <= 1) score -= 40;
+                int liberties = libertiesAt(result.board, x, y, WHITE);
+                if (liberties <= 0) continue;
+                int score = result.captured * 90 + Math.min(liberties, 7) * 8;
+                if (liberties == 1) score -= 95;
+                int whiteAtariAfter = atariGroups(result.board, WHITE);
+                int blackAtariAfter = atariGroups(result.board, BLACK);
+                score += (whiteAtariBefore - whiteAtariAfter) * 110;
+                score += (blackAtariAfter - blackAtariBefore) * 28;
+                score -= opponentBestThreat(result.board);
+                score += 6 - (Math.abs(x - 4) + Math.abs(y - 4));
                 if (lastX >= 0) {
-                    score += Math.max(0, 8 - (Math.abs(x - lastX) + Math.abs(y - lastY)));
+                    score += Math.max(0, 9 - (Math.abs(x - lastX) + Math.abs(y - lastY)));
                 }
-                score += 5 - (Math.abs(x - 4) + Math.abs(y - 4));
-                score += random.nextInt(9);
+                score += random.nextInt(5);
                 if (score > bestScore) {
                     bestScore = score;
                     best = new int[]{x, y};
                 }
             }
         }
-        if (best == null || random.nextDouble() < 0.02) {
-            return null;
+        return best;
+    }
+
+    private int opponentBestThreat(int[][] afterWhite) {
+        List<String> positionsAfter = new ArrayList<>(positions);
+        positionsAfter.add(boardString(afterWhite));
+        int best = 0;
+        for (int y = 0; y < N; y++) {
+            for (int x = 0; x < N; x++) {
+                if (afterWhite[y][x] != 0 || isOwnEye(afterWhite, x, y, BLACK)) {
+                    continue;
+                }
+                Result reply = playMove(afterWhite, x, y, BLACK, positionsAfter);
+                if (reply == null) continue;
+                int value = reply.captured * 65 + atariGroups(reply.board, WHITE) * 22;
+                if (value > best) best = value;
+            }
         }
         return best;
+    }
+
+    private boolean isOwnEye(int[][] b, int x, int y, int who) {
+        if (b[y][x] != 0) return false;
+        int diagonalOwn = 0;
+        int[][] orth = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int[] d : orth) {
+            int nx = x + d[0];
+            int ny = y + d[1];
+            if (inBoard(nx, ny) && b[ny][nx] != who) return false;
+        }
+        int[][] diag = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        for (int[] d : diag) {
+            int nx = x + d[0];
+            int ny = y + d[1];
+            if (!inBoard(nx, ny) || b[ny][nx] == who) diagonalOwn++;
+        }
+        return diagonalOwn >= 3;
+    }
+
+    private int atariGroups(int[][] b, int who) {
+        boolean[][] seen = new boolean[N][N];
+        int count = 0;
+        for (int y = 0; y < N; y++) {
+            for (int x = 0; x < N; x++) {
+                if (b[y][x] != who || seen[y][x]) continue;
+                List<int[]> stack = new ArrayList<>();
+                boolean[][] libSeen = new boolean[N][N];
+                int liberties = 0;
+                boolean stones = false;
+                stack.add(new int[]{x, y});
+                while (!stack.isEmpty()) {
+                    int[] p = stack.remove(stack.size() - 1);
+                    int px = p[0], py = p[1];
+                    if (!inBoard(px, py) || seen[py][px] || b[py][px] != who) continue;
+                    seen[py][px] = true;
+                    stones = true;
+                    for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                        int nx = px + d[0], ny = py + d[1];
+                        if (inBoard(nx, ny) && b[ny][nx] == 0 && !libSeen[ny][nx]) {
+                            libSeen[ny][nx] = true;
+                            liberties++;
+                        }
+                        if (inBoard(nx, ny) && b[ny][nx] == who) {
+                            stack.add(new int[]{nx, ny});
+                        }
+                    }
+                }
+                if (stones && liberties == 1) count++;
+            }
+        }
+        return count;
     }
 
     private Result playMove(int[][] source, int x, int y, int who, List<String> historyPositions) {
@@ -528,51 +533,9 @@ public final class GoScreen extends ScaledScreen {
         } while (side != BLACK && !history.isEmpty());
         state = State.PLAYER_TURN;
         moves = history.size();
-        aiStatus = "AI: " + AiSettings.statusLabel();
+        aiStatus = "AI: 内置";
         SoundFx.play("click");
         repaint();
-    }
-
-    private void openAiSettings() {
-        AiSettingsDialog.show(this);
-        aiStatus = "AI: " + AiSettings.statusLabel();
-        repaint();
-    }
-
-    private String formatMove(int x, int y) {
-        return "" + FILES[x] + (9 - y);
-    }
-
-    private List<String> legalMoveStrings(int who) {
-        List<String> out = new ArrayList<>();
-        for (int y = 0; y < N; y++) {
-            for (int x = 0; x < N; x++) {
-                if (playMove(board, x, y, who, positions) != null) {
-                    out.add(formatMove(x, y));
-                }
-            }
-        }
-        out.add("pass");
-        return out;
-    }
-
-    private int[] parseMove(String move) {
-        if (move == null) return null;
-        String value = move.trim().toUpperCase();
-        if (value.length() < 2) return null;
-        char file = value.charAt(0);
-        int x = -1;
-        for (int i = 0; i < FILES.length; i++) {
-            if (FILES[i] == file) x = i;
-        }
-        try {
-            int rank = Integer.parseInt(value.substring(1));
-            int y = 9 - rank;
-            if (x < 0 || y < 0 || y >= N) return null;
-            return new int[]{x, y};
-        } catch (NumberFormatException ex) {
-            return null;
-        }
     }
 
     private void endAndScore() {
@@ -755,8 +718,8 @@ public final class GoScreen extends ScaledScreen {
 
     private void drawStatus(Graphics2D g) {
         String text = switch (state) {
-            case PLAYER_TURN -> "黑方行棋 · 提子 " + blackCaptures + "  ·  " + aiStatus;
-            case AI_TURN -> aiThinking ? aiStatus : "白方回合";
+            case PLAYER_TURN -> "黑方行棋 · 提子 " + blackCaptures + "  ·  AI: 内置";
+            case AI_TURN -> aiThinking ? "AI 思考中…" : "白方回合";
             case GAME_OVER -> "黑 " + blackScore + "  ·  白 " + whiteScore + " + 6.5  ·  "
                     + (blackWon ? "黑胜" : "白胜");
         };
@@ -799,7 +762,7 @@ public final class GoScreen extends ScaledScreen {
         g.setFont(Theme.regular(11));
         g.setColor(Theme.alpha(Theme.MUTED, 180));
         Theme.drawCentered(g,
-                "点击交叉点落子   ·   P 停一手   ·   U 撤销   ·   R 重开   ·   A AI 设置   ·   T 思考过程/Token   ·   Esc 菜单",
+                "点击交叉点落子   ·   P 停一手   ·   U 撤销   ·   R 重开   ·   Esc 菜单",
                 W / 2.0, 790);
     }
 }
