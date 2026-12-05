@@ -107,6 +107,8 @@ public final class MinesweeperScreen extends ScaledScreen {
     private int best;
     private int score;
     private boolean newRecord;
+    private boolean flagMode;
+    private long bestTimeMs;
     private long startNanos;
     private long endNanos;
     private long hiddenAt;
@@ -146,6 +148,7 @@ public final class MinesweeperScreen extends ScaledScreen {
 
     private void installKeys() {
         bind(KeyEvent.VK_R, "restart", () -> reset(difficulty));
+        bind(KeyEvent.VK_F, "flag-mode", this::toggleFlagMode);
         bind(KeyEvent.VK_1, "easy", () -> reset(Difficulty.EASY));
         bind(KeyEvent.VK_2, "medium", () -> reset(Difficulty.MEDIUM));
         bind(KeyEvent.VK_3, "hard", () -> reset(Difficulty.HARD));
@@ -201,9 +204,17 @@ public final class MinesweeperScreen extends ScaledScreen {
                     return;
                 }
                 if (SwingUtilities.isRightMouseButton(event)) {
-                    toggleFlag(col, row);
+                    if (flagMode) {
+                        leftClick(col, row);
+                    } else {
+                        toggleFlag(col, row);
+                    }
                 } else if (SwingUtilities.isLeftMouseButton(event)) {
-                    leftClick(col, row);
+                    if (flagMode) {
+                        toggleFlag(col, row);
+                    } else {
+                        leftClick(col, row);
+                    }
                 }
                 repaint();
             }
@@ -258,6 +269,7 @@ public final class MinesweeperScreen extends ScaledScreen {
         revealed = 0;
         score = 0;
         newRecord = false;
+        bestTimeMs = HighScores.bestTime(timeKey());
         startNanos = 0;
         endNanos = 0;
         hiddenAt = 0;
@@ -416,6 +428,19 @@ public final class MinesweeperScreen extends ScaledScreen {
         }
     }
 
+    private void toggleFlagMode() {
+        if (state == State.WON || state == State.LOST) {
+            return;
+        }
+        flagMode = !flagMode;
+        SoundFx.play("click");
+        repaint();
+    }
+
+    private String timeKey() {
+        return "mines_time_" + difficulty.name().toLowerCase(java.util.Locale.ROOT);
+    }
+
     private void toggleFlag(int col, int row) {
         if (state == State.WON || state == State.LOST) {
             return;
@@ -496,6 +521,8 @@ public final class MinesweeperScreen extends ScaledScreen {
             }
         }
         int seconds = elapsedSeconds();
+        long millis = Math.max(1, (endNanos - startNanos) / 1_000_000L);
+        bestTimeMs = HighScores.submitTime(timeKey(), millis);
         score = Math.max(100,
                 difficulty.baseScore - seconds * difficulty.secondsPenalty);
         int previousBest = best;
@@ -622,6 +649,13 @@ public final class MinesweeperScreen extends ScaledScreen {
             g.setColor(active ? Theme.CYAN : Theme.alpha(Theme.MUTED, 220));
             Theme.drawCentered(g, value.label, x + 40, 109);
         }
+
+        g.setFont(Theme.regular(10));
+        g.setColor(flagMode ? Theme.YELLOW : Theme.alpha(Theme.MUTED, 210));
+        g.drawString("最佳 " + (bestTimeMs > 0
+                        ? formatTime((int) (bestTimeMs / 1000)) : "--:--")
+                        + "   ·   F 插旗模式：" + (flagMode ? "开" : "关"),
+                330, 109);
 
         hudPill(g, 528, 22, 118, 54, "剩余雷", String.valueOf(difficulty.mines - flags), Theme.CYAN);
         hudPill(g, 656, 22, 118, 54, "用时", formatTime(elapsedSeconds()), Theme.TEXT);
@@ -837,7 +871,8 @@ public final class MinesweeperScreen extends ScaledScreen {
             Theme.drawCentered(g, "扫雷成功！", cx, cardY + 64);
             g.setFont(Theme.regular(13));
             g.setColor(Theme.alpha(Theme.MUTED, 235));
-            Theme.drawCentered(g, difficulty.label + "  ·  用时 " + formatTime(elapsedSeconds()),
+            Theme.drawCentered(g, difficulty.label + "  ·  用时 " + formatTime(elapsedSeconds())
+                            + "  ·  最佳 " + formatTime((int) (bestTimeMs / 1000)),
                     cx, cardY + 94);
             g.setFont(Theme.bold(34));
             g.setColor(Theme.TEXT);
@@ -889,7 +924,7 @@ public final class MinesweeperScreen extends ScaledScreen {
         g.setFont(Theme.regular(12));
         g.setColor(Theme.alpha(Theme.MUTED, 190));
         Theme.drawCentered(g,
-                "左键 翻开   ·   右键 插旗   ·   数字上再次左键 快速展开   ·   1/2/3 难度   ·   R 重开   ·   Esc 菜单",
+                "左键 翻开   ·   右键 插旗   ·   F 插旗模式   ·   数字上再次左键 快速展开   ·   1/2/3 难度   ·   R 重开   ·   Esc 菜单",
                 W / 2.0, 778);
     }
 }

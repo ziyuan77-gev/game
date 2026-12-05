@@ -81,8 +81,52 @@ public final class SokobanScreen extends ScaledScreen {
                     "#  $  .  #",
                     "#        #",
                     "##########"
+            },
+            {
+                    "#########",
+                    "#       #",
+                    "#  . .  #",
+                    "#  $ $  #",
+                    "#   #   #",
+                    "#  $ .  #",
+                    "#   @   #",
+                    "#########"
+            },
+            {
+                    "##########",
+                    "#   #    #",
+                    "# . # .  #",
+                    "# $   $  #",
+                    "#   #    #",
+                    "# . #    #",
+                    "# $   @  #",
+                    "#        #",
+                    "##########"
+            },
+            {
+                    "##########",
+                    "#        #",
+                    "#  . .   #",
+                    "#  $ $   #",
+                    "#   ##   #",
+                    "#  $ .   #",
+                    "#   @    #",
+                    "#        #",
+                    "##########"
+            },
+            {
+                    "###########",
+                    "#         #",
+                    "# . . . . #",
+                    "# $ $ $ $ #",
+                    "#    @    #",
+                    "#   $ .   #",
+                    "#         #",
+                    "###########"
             }
     };
+
+    private static final int[] PAR = {1, 8, 10, 13, 17, 17, 20, 20};
 
     private enum State { PLAYING, LEVEL_COMPLETE, ALL_COMPLETE }
 
@@ -134,6 +178,8 @@ public final class SokobanScreen extends ScaledScreen {
     private int score;
     private int best;
     private int lastBonus;
+    private int lastStars;
+    private int totalStars;
     private boolean newRecord;
     private State state = State.PLAYING;
     private long levelCompleteAt;
@@ -202,6 +248,8 @@ public final class SokobanScreen extends ScaledScreen {
         score = 0;
         steps = 0;
         totalSteps = 0;
+        totalStars = 0;
+        lastStars = 0;
         newRecord = false;
         state = State.PLAYING;
         particles.clear();
@@ -363,6 +411,8 @@ public final class SokobanScreen extends ScaledScreen {
             }
         }
         lastBonus = Math.max(100, 900 - steps * 10);
+        lastStars = starsFor(steps);
+        totalStars += lastStars;
         score += lastBonus;
         totalSteps += steps;
         levelCompleteAt = System.nanoTime();
@@ -377,6 +427,51 @@ public final class SokobanScreen extends ScaledScreen {
             state = State.LEVEL_COMPLETE;
             SoundFx.play("level");
             spawnLevelBurst();
+        }
+    }
+
+    private int starsFor(int steps) {
+        int par = PAR[Math.min(levelIndex, PAR.length - 1)];
+        if (steps <= par) {
+            return 3;
+        }
+        if (steps <= par + 6) {
+            return 2;
+        }
+        return 1;
+    }
+
+    private void drawStars(Graphics2D g, double cx, double y, int filled, double size) {
+        for (int i = 0; i < 3; i++) {
+            double x = cx + (i - 1) * (size + 10);
+            Path2D.Double star = new Path2D.Double();
+            for (int j = 0; j < 10; j++) {
+                double angle = -Math.PI / 2 + j * Math.PI / 5;
+                double radius = j % 2 == 0 ? size : size * 0.45;
+                double px = x + Math.cos(angle) * radius;
+                double py = y + Math.sin(angle) * radius;
+                if (j == 0) {
+                    star.moveTo(px, py);
+                } else {
+                    star.lineTo(px, py);
+                }
+            }
+            star.closePath();
+            if (i < filled) {
+                g.setPaint(new GradientPaint(
+                        (float) (x - size), (float) (y - size), new Color(254, 240, 138),
+                        (float) x, (float) (y + size), new Color(245, 158, 11)));
+                g.fill(star);
+                g.setColor(Theme.alpha(Theme.YELLOW, 120));
+                g.setStroke(new BasicStroke(1f));
+                g.draw(star);
+            } else {
+                g.setColor(new Color(255, 255, 255, 22));
+                g.fill(star);
+                g.setColor(new Color(255, 255, 255, 60));
+                g.setStroke(new BasicStroke(1f));
+                g.draw(star);
+            }
         }
     }
 
@@ -677,8 +772,8 @@ public final class SokobanScreen extends ScaledScreen {
         g.fill(board);
         Color accent = state == State.ALL_COMPLETE ? Theme.YELLOW : Theme.GREEN;
 
-        double cardW = 460;
-        double cardH = 260;
+        double cardW = 470;
+        double cardH = 282;
         double cardX = (W - cardW) / 2.0;
         double cardY = (H - cardH) / 2.0 - 10;
         Shape card = Theme.round(cardX, cardY, cardW, cardH, 22);
@@ -696,56 +791,49 @@ public final class SokobanScreen extends ScaledScreen {
         if (state == State.LEVEL_COMPLETE) {
             g.setFont(Theme.bold(32));
             g.setColor(Theme.GREEN);
-            Theme.drawCentered(g, "第 " + (levelIndex + 1) + " 关完成！", cx, cardY + 64);
+            Theme.drawCentered(g, "第 " + (levelIndex + 1) + " 关完成！", cx, cardY + 54);
+            drawStars(g, cx, cardY + 92, lastStars, 15);
             g.setFont(Theme.regular(13));
             g.setColor(Theme.alpha(Theme.MUTED, 235));
-            Theme.drawCentered(g, steps + " 步完成  ·  本关奖励", cx, cardY + 96);
-            g.setFont(Theme.bold(34));
+            Theme.drawCentered(g, steps + " 步  ·  三星线 " + PAR[levelIndex]
+                    + " 步  ·  本关奖励", cx, cardY + 122);
+            g.setFont(Theme.bold(32));
             g.setColor(Theme.YELLOW);
-            Theme.drawCentered(g, "+" + lastBonus + " 分", cx, cardY + 138);
+            Theme.drawCentered(g, "+" + lastBonus + " 分", cx, cardY + 158);
             g.setFont(Theme.regular(12));
             g.setColor(Theme.alpha(Theme.MUTED, 235));
-            Theme.drawCentered(g, "累计得分 " + score, cx, cardY + 164);
+            Theme.drawCentered(g, "累计得分 " + score + "  ·  星星 " + totalStars
+                    + " / " + (LEVELS.length * 3), cx, cardY + 184);
             g.setFont(Theme.bold(16));
             g.setColor(Theme.GREEN);
-            Theme.drawCentered(g, "按 Enter 进入第 " + (levelIndex + 2) + " 关", cx, cardY + 204);
+            Theme.drawCentered(g, "按 Enter 进入第 " + (levelIndex + 2) + " 关", cx, cardY + 220);
             g.setFont(Theme.regular(11));
             g.setColor(Theme.alpha(Theme.DIM, 255));
-            Theme.drawCentered(g, "Esc 返回菜单", cx, cardY + 234);
+            Theme.drawCentered(g, "Esc 返回菜单", cx, cardY + 250);
         } else {
             g.setFont(Theme.bold(32));
             g.setColor(Theme.YELLOW);
-            Theme.drawCentered(g, "全部通关！", cx, cardY + 64);
+            Theme.drawCentered(g, "全部通关！", cx, cardY + 54);
             g.setFont(Theme.regular(13));
             g.setColor(Theme.alpha(Theme.MUTED, 235));
-            Theme.drawCentered(g, "四关全部完成  ·  共 " + totalSteps + " 步", cx, cardY + 96);
-            g.setFont(Theme.bold(40));
+            Theme.drawCentered(g, LEVELS.length + " 关全部完成  ·  共 " + totalSteps + " 步",
+                    cx, cardY + 84);
+            drawStars(g, cx, cardY + 116, totalStars >= LEVELS.length * 2 ? 3
+                    : totalStars >= LEVELS.length ? 2 : 1, 15);
+            g.setFont(Theme.bold(38));
             g.setColor(Theme.TEXT);
-            Theme.drawCentered(g, String.valueOf(score), cx, cardY + 142);
+            Theme.drawCentered(g, String.valueOf(score), cx, cardY + 158);
             g.setFont(Theme.regular(12));
             g.setColor(Theme.alpha(Theme.MUTED, 235));
-            Theme.drawCentered(g,
-                    (newRecord ? "新纪录！最高分 " : "最高分 ") + best,
-                    cx, cardY + 168);
-            if (newRecord) {
-                g.setFont(Theme.bold(11));
-                String label = "NEW RECORD";
-                FontMetrics metrics = g.getFontMetrics();
-                double badgeW = metrics.stringWidth(label) + 26;
-                Shape badge = Theme.round(cx - badgeW / 2, cardY + 179, badgeW, 22, 11);
-                g.setColor(Theme.alpha(Theme.YELLOW, 30));
-                g.fill(badge);
-                g.setColor(Theme.alpha(Theme.YELLOW, 130));
-                g.draw(badge);
-                g.setColor(Theme.YELLOW);
-                Theme.drawCentered(g, label, cx, cardY + 194);
-            }
+            Theme.drawCentered(g, "星星 " + totalStars + " / " + (LEVELS.length * 3)
+                    + "  ·  " + (newRecord ? "新纪录！最高分 " : "最高分 ") + best,
+                    cx, cardY + 184);
             g.setFont(Theme.bold(16));
             g.setColor(Theme.YELLOW);
             Theme.drawCentered(g, "按 R 再来一次", cx, cardY + 224);
             g.setFont(Theme.regular(11));
             g.setColor(Theme.alpha(Theme.DIM, 255));
-            Theme.drawCentered(g, "Esc 返回菜单", cx, cardY + 246);
+            Theme.drawCentered(g, "Esc 返回菜单", cx, cardY + 252);
         }
     }
 

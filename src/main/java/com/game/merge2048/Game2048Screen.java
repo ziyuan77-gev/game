@@ -23,6 +23,8 @@ import java.awt.RadialGradientPaint;
 import java.awt.Shape;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Point2D;
 import java.util.ArrayDeque;
@@ -99,6 +101,10 @@ public final class Game2048Screen extends ScaledScreen {
     private boolean newRecord;
     private long shakeUntil;
     private long winShownAt;
+    private Point2D dragStart;
+    private Point2D dragEnd;
+    private int lastGain;
+    private long gainAt;
 
     public Game2048Screen(Runnable exitToMenu) {
         super(W, H);
@@ -110,6 +116,7 @@ public final class Game2048Screen extends ScaledScreen {
         });
         this.frameTimer.setCoalesce(true);
         installKeys();
+        installMouse();
         newGame();
     }
 
@@ -160,6 +167,49 @@ public final class Game2048Screen extends ScaledScreen {
         });
     }
 
+    private void installMouse() {
+        MouseAdapter mouse = new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent event) {
+                requestFocusInWindow();
+                dragStart = toDesign(event.getPoint());
+                dragEnd = dragStart;
+                repaint();
+            }
+
+            @Override
+            public void mouseDragged(MouseEvent event) {
+                if (dragStart != null) {
+                    dragEnd = toDesign(event.getPoint());
+                    repaint();
+                }
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent event) {
+                if (dragStart == null || dragEnd == null) {
+                    dragStart = null;
+                    dragEnd = null;
+                    return;
+                }
+                double dx = dragEnd.getX() - dragStart.getX();
+                double dy = dragEnd.getY() - dragStart.getY();
+                dragStart = null;
+                dragEnd = null;
+                if (Math.max(Math.abs(dx), Math.abs(dy)) >= 34) {
+                    if (Math.abs(dx) > Math.abs(dy)) {
+                        move(dx > 0 ? Direction.RIGHT : Direction.LEFT);
+                    } else {
+                        move(dy > 0 ? Direction.DOWN : Direction.UP);
+                    }
+                }
+                repaint();
+            }
+        };
+        addMouseListener(mouse);
+        addMouseMotionListener(mouse);
+    }
+
     private void newGame() {
         saveBest();
         grid = new int[SIZE][SIZE];
@@ -171,6 +221,10 @@ public final class Game2048Screen extends ScaledScreen {
         state = State.RUNNING;
         shakeUntil = 0;
         winShownAt = 0;
+        lastGain = 0;
+        gainAt = 0;
+        dragStart = null;
+        dragEnd = null;
         for (long[] row : popAt) {
             Arrays.fill(row, 0);
         }
@@ -236,6 +290,10 @@ public final class Game2048Screen extends ScaledScreen {
         long now = System.nanoTime();
         grid = after;
         score += gained;
+        if (gained > 0) {
+            lastGain = gained;
+            gainAt = now;
+        }
         for (int y = 0; y < SIZE; y++) {
             for (int x = 0; x < SIZE; x++) {
                 if (mergedCells[y][x]) {
@@ -445,6 +503,8 @@ public final class Game2048Screen extends ScaledScreen {
             }
             drawHeader(content);
             drawBoard(content, now);
+            drawDrag(content, now);
+            drawGain(content, now);
             drawOverlay(content, now);
             drawFooter(content);
         } finally {
@@ -673,11 +733,41 @@ public final class Game2048Screen extends ScaledScreen {
         }
     }
 
+    private void drawDrag(Graphics2D g, long now) {
+        if (dragStart == null || dragEnd == null) {
+            return;
+        }
+        double dx = dragEnd.getX() - dragStart.getX();
+        double dy = dragEnd.getY() - dragStart.getY();
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) {
+            return;
+        }
+        g.setColor(Theme.alpha(Theme.YELLOW, 110));
+        g.setStroke(new BasicStroke(2.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.drawLine((int) dragStart.getX(), (int) dragStart.getY(),
+                (int) dragEnd.getX(), (int) dragEnd.getY());
+        g.setColor(Theme.alpha(Theme.YELLOW, 170));
+        g.fill(Theme.circle(dragEnd.getX(), dragEnd.getY(), 5));
+    }
+
+    private void drawGain(Graphics2D g, long now) {
+        if (lastGain <= 0 || gainAt == 0) {
+            return;
+        }
+        double progress = (now - gainAt) / 900_000_000.0;
+        if (progress < 0 || progress >= 1) {
+            return;
+        }
+        g.setFont(Theme.bold(15));
+        g.setColor(Theme.alpha(Theme.YELLOW, (int) ((1 - progress) * 235)));
+        Theme.drawCentered(g, "+" + lastGain, W / 2.0, 98 - progress * 20);
+    }
+
     private void drawFooter(Graphics2D g) {
         g.setFont(Theme.regular(12));
         g.setColor(Theme.alpha(Theme.MUTED, 190));
         Theme.drawCentered(g,
-                "↑↓←→ / WASD  移动合并     U  撤销一步     R  重新开始     Esc  返回菜单",
+                "鼠标滑动 / ↑↓←→ / WASD  移动合并     U  撤销一步     R  重新开始     Esc  返回菜单",
                 W / 2.0, 774);
     }
 

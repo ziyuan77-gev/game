@@ -20,7 +20,10 @@ public final class SoundFx {
             "wall", 70L,
             "brick", 28L,
             "strong", 50L,
-            "paddle", 35L);
+            "paddle", 35L,
+            "shoot", 55L,
+            "laser", 70L,
+            "hit", 120L);
 
     private SoundFx() {
     }
@@ -80,6 +83,19 @@ public final class SoundFx {
             case "win" -> sequence(new double[]{523.25, 659.25, 783.99, 1046.5, 1318.5}, 95, 0.18, 1.35);
             case "bomb" -> sequence(new double[]{220.0, 160.0, 110.0}, 90, 0.16, 1.4);
             case "bump" -> sequence(new double[]{180.0}, 35, 0.09, 2.8);
+            case "shoot" -> sequence(new double[]{1046.5}, 24, 0.07, 3.4);
+            case "laser" -> sequence(new double[]{880.0, 1318.5}, 30, 0.08, 3.0);
+            case "explode" -> sequence(new double[]{150.0, 110.0, 80.0}, 70, 0.18, 1.5);
+            case "flap" -> sequence(new double[]{380.0, 560.0}, 26, 0.10, 2.8);
+            case "point" -> sequence(new double[]{880.0, 1174.7}, 45, 0.13, 2.6);
+            case "hit" -> sequence(new double[]{140.0}, 55, 0.15, 1.8);
+            case "coin" -> sequence(new double[]{1046.5, 1318.5}, 45, 0.13, 2.6);
+            case "simon0" -> sequence(new double[]{261.63}, 230, 0.17, 1.4);
+            case "simon1" -> sequence(new double[]{329.63}, 230, 0.17, 1.4);
+            case "simon2" -> sequence(new double[]{392.00}, 230, 0.17, 1.4);
+            case "simon3" -> sequence(new double[]{523.25}, 230, 0.17, 1.4);
+            case "wrong" -> sequence(new double[]{196.0, 130.81}, 130, 0.17, 1.5);
+            case "complete" -> sequence(new double[]{523.25, 659.25, 783.99, 1046.5}, 100, 0.18, 1.35);
             default -> null;
         };
     }

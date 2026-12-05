@@ -56,9 +56,15 @@ public final class GomokuScreen extends ScaledScreen {
     private final List<int[]> history = new ArrayList<>();
     private final Random random = new Random();
     private final Timer aiTimer;
+    private final Timer frameTimer;
 
     private State state = State.PLAYER_TURN;
     private int wins;
+    private int aiLevel = 2;
+    private int hintsLeft = 3;
+    private int hintCol = -1;
+    private int hintRow = -1;
+    private long hintUntil;
     private int hoverCol = -1;
     private int hoverRow = -1;
     private int lastCol = -1;
@@ -70,12 +76,15 @@ public final class GomokuScreen extends ScaledScreen {
         this.wins = HighScores.best(WINS_KEY);
         this.aiTimer = new Timer(320, event -> aiMove());
         this.aiTimer.setRepeats(false);
+        this.frameTimer = new Timer(33, event -> repaint());
+        this.frameTimer.setCoalesce(true);
         installKeys();
         installMouse();
     }
 
     @Override
     public void activate() {
+        frameTimer.start();
         if (state == State.AI_THINKING) {
             aiTimer.restart();
         }
@@ -86,11 +95,16 @@ public final class GomokuScreen extends ScaledScreen {
     @Override
     public void deactivate() {
         aiTimer.stop();
+        frameTimer.stop();
     }
 
     private void installKeys() {
         bind(KeyEvent.VK_R, "restart", this::newGame);
         bind(KeyEvent.VK_U, "undo", this::undo);
+        bind(KeyEvent.VK_H, "hint", this::showHint);
+        bind(KeyEvent.VK_1, "ai-easy", () -> setAiLevel(1));
+        bind(KeyEvent.VK_2, "ai-normal", () -> setAiLevel(2));
+        bind(KeyEvent.VK_3, "ai-hard", () -> setAiLevel(3));
         bind(KeyEvent.VK_ESCAPE, "menu", () -> {
             if (exitToMenu != null) {
                 exitToMenu.run();
@@ -198,6 +212,10 @@ public final class GomokuScreen extends ScaledScreen {
         hoverRow = -1;
         lastCol = -1;
         lastRow = -1;
+        hintsLeft = 3;
+        hintCol = -1;
+        hintRow = -1;
+        hintUntil = 0;
         repaint();
     }
 
@@ -209,6 +227,9 @@ public final class GomokuScreen extends ScaledScreen {
         history.add(new int[]{col, row, player});
         lastCol = col;
         lastRow = row;
+        hintCol = -1;
+        hintRow = -1;
+        hintUntil = 0;
 
         if (hasFive(col, row, player)) {
             if (player == BLACK) {
@@ -253,6 +274,52 @@ public final class GomokuScreen extends ScaledScreen {
         repaint();
     }
 
+    private void setAiLevel(int level) {
+        aiLevel = level;
+        SoundFx.play("click");
+        repaint();
+    }
+
+    private void showHint() {
+        if (state != State.PLAYER_TURN || hintsLeft <= 0) {
+            return;
+        }
+        int[] move = hintMove();
+        if (move == null) {
+            return;
+        }
+        hintCol = move[0];
+        hintRow = move[1];
+        hintUntil = System.nanoTime() + 2_500_000_000L;
+        hintsLeft--;
+        SoundFx.play("flag");
+        repaint();
+    }
+
+    private int[] hintMove() {
+        int[] best = null;
+        double bestScore = -1;
+        for (int y = 0; y < SIZE; y++) {
+            for (int x = 0; x < SIZE; x++) {
+                if (board[y][x] != 0) {
+                    continue;
+                }
+                if (winsAt(x, y, BLACK)) {
+                    return new int[]{x, y};
+                }
+                int attack = evaluatePlacement(x, y, BLACK);
+                int defend = evaluatePlacement(x, y, WHITE);
+                double center = 14 - (Math.abs(x - 7) + Math.abs(y - 7));
+                double score = attack + defend * 1.1 + center * 2.0;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = new int[]{x, y};
+                }
+            }
+        }
+        return best;
+    }
+
     private int[] chooseAiMove() {
         // 1. Win immediately if possible.
         for (int y = 0; y < SIZE; y++) {
@@ -262,11 +329,13 @@ public final class GomokuScreen extends ScaledScreen {
                 }
             }
         }
-        // 2. Block the player's immediate win.
-        for (int y = 0; y < SIZE; y++) {
-            for (int x = 0; x < SIZE; x++) {
-                if (board[y][x] == 0 && winsAt(x, y, BLACK)) {
-                    return new int[]{x, y};
+        // 2. Block the player's immediate win (easy AI sometimes misses it).
+        if (aiLevel >= 2 || random.nextDouble() < 0.55) {
+            for (int y = 0; y < SIZE; y++) {
+                for (int x = 0; x < SIZE; x++) {
+                    if (board[y][x] == 0 && winsAt(x, y, BLACK)) {
+                        return new int[]{x, y};
+                    }
                 }
             }
         }
@@ -312,7 +381,10 @@ public final class GomokuScreen extends ScaledScreen {
                 int attack = evaluatePlacement(x, y, WHITE);
                 int defend = evaluatePlacement(x, y, BLACK);
                 double center = 14 - (Math.abs(x - 7) + Math.abs(y - 7));
-                double score = attack + defend * 1.18 + center * 2.0 + random.nextDouble() * 8;
+                double defenseWeight = aiLevel == 1 ? 0.58 : aiLevel == 2 ? 1.18 : 1.45;
+                double noise = aiLevel == 1 ? 90 : aiLevel == 2 ? 8 : 0;
+                double score = attack + defend * defenseWeight + center * 2.0
+                        + random.nextDouble() * noise;
                 if (score > bestScore) {
                     bestScore = score;
                     bestMove = new int[]{x, y};
@@ -418,6 +490,9 @@ public final class GomokuScreen extends ScaledScreen {
             removeLast();
         }
         state = State.PLAYER_TURN;
+        hintCol = -1;
+        hintRow = -1;
+        hintUntil = 0;
         if (history.isEmpty()) {
             lastCol = -1;
             lastRow = -1;
@@ -467,7 +542,8 @@ public final class GomokuScreen extends ScaledScreen {
 
         g.setFont(Theme.regular(12));
         g.setColor(Theme.alpha(Theme.PINK, 220));
-        g.drawString("GOMOKU  ·  你执黑先行，与 AI 对弈", 50, 74);
+        String levelName = aiLevel == 1 ? "休闲" : aiLevel == 2 ? "普通" : "挑战";
+        g.drawString("GOMOKU  ·  你执黑先行  ·  AI " + levelName, 50, 74);
 
         g.setColor(Theme.alpha(Theme.PINK, 170));
         g.fill(Theme.round(48, 84, 42, 3, 1.5));
@@ -550,6 +626,17 @@ public final class GomokuScreen extends ScaledScreen {
                 drawStone(g, gx + x * CELL, gy + y * CELL, board[y][x] == BLACK, CELL,
                         x == lastCol && y == lastRow, now);
             }
+        }
+
+        if (hintCol >= 0 && now < hintUntil && board[hintRow][hintCol] == 0) {
+            double cx = gx + hintCol * CELL;
+            double cy = gy + hintRow * CELL;
+            double pulse = 0.5 + 0.5 * Math.sin(now / 150_000_000.0);
+            g.setColor(Theme.alpha(Theme.CYAN, (int) (110 + pulse * 120)));
+            g.setStroke(new BasicStroke(2.5f));
+            g.draw(Theme.circle(cx, cy, CELL * 0.48));
+            g.setColor(Theme.alpha(Theme.CYAN, 55));
+            g.fill(Theme.circle(cx, cy, CELL * 0.4));
         }
     }
 
@@ -688,7 +775,7 @@ public final class GomokuScreen extends ScaledScreen {
         g.setFont(Theme.regular(12));
         g.setColor(Theme.alpha(Theme.MUTED, 190));
         Theme.drawCentered(g,
-                "点击交叉点落子  ·  R 重新开始  ·  U 撤销  ·  Esc 返回菜单",
+                "点击落子  ·  1/2/3 AI 难度  ·  H 提示(" + hintsLeft + ")  ·  U 撤销  ·  R 重开  ·  Esc 菜单",
                 W / 2.0, 786);
     }
 }

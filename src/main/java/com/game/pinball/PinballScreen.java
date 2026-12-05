@@ -83,6 +83,7 @@ public final class PinballScreen extends ScaledScreen {
         EXPAND("长", new Color(74, 222, 128)),
         MULTI("多", new Color(192, 132, 252)),
         SLOW("慢", new Color(56, 189, 248)),
+        LASER("激", new Color(250, 204, 21)),
         LIFE("命", new Color(248, 113, 113));
 
         final String label;
@@ -139,6 +140,11 @@ public final class PinballScreen extends ScaledScreen {
         }
     }
 
+    private static final class Laser {
+        double x;
+        double y;
+    }
+
     private static final class Particle {
         double x;
         double y;
@@ -175,6 +181,7 @@ public final class PinballScreen extends ScaledScreen {
     private final List<PowerUp> powerUps = new ArrayList<>();
     private final List<Particle> particles = new ArrayList<>();
     private final List<FloatText> floatTexts = new ArrayList<>();
+    private final List<Laser> lasers = new ArrayList<>();
     private final Random random = new Random();
     private final Random fxRandom = new Random();
     private final Timer timer;
@@ -192,7 +199,11 @@ public final class PinballScreen extends ScaledScreen {
     private boolean rightHeld;
     private long expandUntil;
     private long slowUntil;
+    private long laserUntil;
     private long paddleFlashUntil;
+    private int combo = 1;
+    private long comboUntil;
+    private double laserTimer;
     private long shakeUntil;
     private long levelClearAt;
     private long lastFrame;
@@ -368,6 +379,11 @@ public final class PinballScreen extends ScaledScreen {
         floatTexts.clear();
         expandUntil = 0;
         slowUntil = 0;
+        laserUntil = 0;
+        laserTimer = 0;
+        combo = 1;
+        comboUntil = 0;
+        lasers.clear();
         paddleFlashUntil = 0;
         levelClearAt = 0;
         paddleW = BASE_PADDLE;
@@ -442,6 +458,8 @@ public final class PinballScreen extends ScaledScreen {
             }
             case RUNNING -> {
                 movePaddle(dt);
+                updateLaserWeapon(dt, now);
+                updateLasers(dt, now);
                 updatePowerUps(dt, now);
                 updateBalls(dt, now);
             }
@@ -466,6 +484,59 @@ public final class PinballScreen extends ScaledScreen {
         }
         if (slowUntil > 0 && now >= slowUntil) {
             slowUntil = 0;
+        }
+        if (laserUntil > 0 && now >= laserUntil) {
+            laserUntil = 0;
+        }
+        if (comboUntil > 0 && now >= comboUntil) {
+            combo = 1;
+        }
+    }
+
+    private void updateLaserWeapon(double dt, long now) {
+        if (now >= laserUntil) {
+            return;
+        }
+        laserTimer -= dt;
+        if (laserTimer > 0) {
+            return;
+        }
+        laserTimer = 0.38;
+        Laser left = new Laser();
+        left.x = paddleX + 16;
+        left.y = PADDLE_Y - 8;
+        lasers.add(left);
+        Laser right = new Laser();
+        right.x = paddleX + paddleW - 16;
+        right.y = PADDLE_Y - 8;
+        lasers.add(right);
+        SoundFx.play("laser");
+    }
+
+    private void updateLasers(double dt, long now) {
+        Iterator<Laser> iterator = lasers.iterator();
+        while (iterator.hasNext()) {
+            Laser laser = iterator.next();
+            laser.y -= 680 * dt;
+            if (laser.y < WALL_T) {
+                iterator.remove();
+                continue;
+            }
+            boolean hit = false;
+            for (Brick brick : bricks) {
+                if (!brick.alive) {
+                    continue;
+                }
+                if (laser.x >= brick.x && laser.x <= brick.x + brick.w
+                        && laser.y >= brick.y && laser.y <= brick.y + brick.h) {
+                    damageBrick(brick, now);
+                    hit = true;
+                    break;
+                }
+            }
+            if (hit) {
+                iterator.remove();
+            }
         }
     }
 
@@ -696,17 +767,29 @@ public final class PinballScreen extends ScaledScreen {
         brick.hp--;
         brick.hitUntil = now + 110;
         shakeUntil = Math.max(shakeUntil, now + 55);
+        if (comboUntil > 0 && now < comboUntil) {
+            combo = Math.min(9, combo + 1);
+        } else {
+            combo = 1;
+        }
+        comboUntil = now + 2_400;
+        double cx = brick.x + brick.w / 2;
+        double cy = brick.y + brick.h / 2;
         if (brick.hp <= 0) {
             brick.alive = false;
-            score += brick.points;
+            int gained = brick.points * Math.min(5, combo);
+            score += gained;
+            addFloatAt("+" + gained, brick.color, cx, cy);
             spawnBrickParticles(brick);
             SoundFx.play("brick");
             if (powerUps.size() < 4 && random.nextDouble() < 0.16) {
                 dropPowerUp(brick);
             }
         } else {
-            score += 5;
-            spawnBurst(brick.x + brick.w / 2, brick.y + brick.h / 2, 6, brick.color);
+            int gained = 5 * Math.min(5, combo);
+            score += gained;
+            addFloatAt("+" + gained, brick.color, cx, cy);
+            spawnBurst(cx, cy, 6, brick.color);
             SoundFx.play("strong");
         }
     }
@@ -714,12 +797,14 @@ public final class PinballScreen extends ScaledScreen {
     private void dropPowerUp(Brick brick) {
         double roll = random.nextDouble();
         PowerType type;
-        if (roll < 0.35) {
+        if (roll < 0.27) {
             type = PowerType.EXPAND;
-        } else if (roll < 0.60) {
+        } else if (roll < 0.49) {
             type = PowerType.MULTI;
-        } else if (roll < 0.80) {
+        } else if (roll < 0.66) {
             type = PowerType.SLOW;
+        } else if (roll < 0.84) {
+            type = PowerType.LASER;
         } else {
             type = PowerType.LIFE;
         }
@@ -761,6 +846,11 @@ public final class PinballScreen extends ScaledScreen {
             case SLOW -> {
                 slowUntil = Math.max(slowUntil, now + 8_000);
                 addFloat("慢速球 8s", Theme.CYAN);
+            }
+            case LASER -> {
+                laserUntil = Math.max(laserUntil, now + 10_000);
+                laserTimer = 0;
+                addFloat("激光炮 10s", Theme.YELLOW);
             }
             case MULTI -> {
                 Ball source = null;
@@ -804,6 +894,11 @@ public final class PinballScreen extends ScaledScreen {
         long now = System.currentTimeMillis();
         floatTexts.add(new FloatText(
                 text, color, paddleX + paddleW / 2.0, PADDLE_Y - 36, now, now + 1200));
+    }
+
+    private void addFloatAt(String text, Color color, double x, double y) {
+        long now = System.currentTimeMillis();
+        floatTexts.add(new FloatText(text, color, x, y, now, now + 900));
     }
 
     private void loseLife(long now) {
@@ -852,6 +947,9 @@ public final class PinballScreen extends ScaledScreen {
         levelClearAt = now + 2100;
         powerUps.clear();
         balls.clear();
+        lasers.clear();
+        combo = 1;
+        comboUntil = 0;
         floatTexts.clear();
         shakeUntil = now + 220;
         SoundFx.play("level");
@@ -1065,9 +1163,11 @@ public final class PinballScreen extends ScaledScreen {
 
             drawBricks(field, now);
             drawPowerUps(field, now);
+            drawLasers(field);
             drawParticles(field);
             drawPaddle(field, now);
             drawBalls(field, now);
+            drawEffectChips(field, now);
             drawFloatTexts(field, now);
         } finally {
             field.dispose();
@@ -1112,6 +1212,47 @@ public final class PinballScreen extends ScaledScreen {
                 g.fill(Theme.circle(brick.x + brick.w / 2, brick.y + brick.h / 2, 2.6));
             }
         }
+    }
+
+    private void drawLasers(Graphics2D g) {
+        for (Laser laser : lasers) {
+            g.setColor(Theme.alpha(Theme.YELLOW, 55));
+            g.fill(Theme.round(laser.x - 4, laser.y - 12, 8, 18, 4));
+            g.setColor(new Color(255, 252, 210));
+            g.fill(Theme.round(laser.x - 1.5, laser.y - 9, 3, 13, 1.5));
+        }
+    }
+
+    private void drawEffectChips(Graphics2D g, long now) {
+        double x = FIELD_X + 18;
+        double y = FIELD_Y + 20;
+        if (now < laserUntil) {
+            x = drawChip(g, x, y, "激光 " + ((laserUntil - now + 999) / 1000) + "s", Theme.YELLOW);
+        }
+        if (now < expandUntil) {
+            x = drawChip(g, x, y, "加长 " + ((expandUntil - now + 999) / 1000) + "s", Theme.GREEN);
+        }
+        if (now < slowUntil) {
+            x = drawChip(g, x, y, "慢速 " + ((slowUntil - now + 999) / 1000) + "s", Theme.CYAN);
+        }
+        if (combo > 1 && now < comboUntil) {
+            drawChip(g, x, y, "连击 x" + combo, Theme.PINK);
+        }
+    }
+
+    private double drawChip(Graphics2D g, double x, double y, String text, Color color) {
+        g.setFont(Theme.bold(10));
+        FontMetrics metrics = g.getFontMetrics();
+        double width = metrics.stringWidth(text) + 20;
+        Shape chip = Theme.round(x, y, width, 22, 11);
+        g.setColor(new Color(8, 14, 24, 190));
+        g.fill(chip);
+        g.setColor(Theme.alpha(color, 100));
+        g.setStroke(new BasicStroke(1f));
+        g.draw(chip);
+        g.setColor(color);
+        Theme.drawCentered(g, text, x + width / 2, y + 15);
+        return x + width + 8;
     }
 
     private void drawPowerUps(Graphics2D g, long now) {

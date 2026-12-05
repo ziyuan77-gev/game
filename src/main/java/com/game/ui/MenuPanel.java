@@ -27,8 +27,8 @@ import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 
 /**
- * Eight-game landing page. A compact four-by-two card grid keeps every game one
- * click or one number key away.
+ * Sixteen-game landing page. A compact four-by-four grid keeps every game one
+ * click or one keyboard shortcut away.
  */
 public final class MenuPanel extends ScaledScreen {
 
@@ -36,33 +36,65 @@ public final class MenuPanel extends ScaledScreen {
     public static final int DESIGN_HEIGHT = 800;
 
     private static final int CARD_W = 216;
-    private static final int CARD_H = 258;
-    private static final int GAP_X = 18;
-    private static final int GAP_Y = 18;
-    private static final int START_X = 21;
-    private static final int START_Y = 178;
+    private static final int CARD_H = 126;
+    private static final int GAP_X = 14;
+    private static final int GAP_Y = 12;
+    private static final int START_X = 27;
+    private static final int START_Y = 170;
 
     private static final String[] TITLES = {
-            "贪吃蛇", "弹球", "俄罗斯方块", "2048", "扫雷", "五子棋", "记忆翻牌", "推箱子"
-    };
-    private static final String[] ENGLISH = {
-            "SNAKE", "BOUNCE", "TETRIS", "2048", "MINES", "GOMOKU", "MEMORY", "SOKOBAN"
+            "贪吃蛇", "弹球", "俄罗斯方块", "2048",
+            "扫雷", "五子棋", "记忆翻牌", "推箱子",
+            "太空射击", "像素小鸟", "乒乓对决", "打地鼠",
+            "点灯游戏", "数字华容道", "迷宫探险", "西蒙记忆"
     };
     private static final String[] DESCRIPTIONS = {
-            "吃掉果实，别撞到自己",
-            "反弹小球，击碎所有砖块",
+            "吃掉果实，别撞自己",
+            "反弹小球，击碎砖块",
             "堆叠方块，消除整行",
             "滑动合并，冲击 2048",
             "推理排雷，步步惊心",
-            "与 AI 对弈，先连成五子",
-            "翻牌配对，考验记忆力",
-            "推动箱子，送到目标点"
+            "与 AI 对弈，连成五子",
+            "翻牌配对，考验记忆",
+            "推动箱子，送到目标",
+            "自动开火，连击敌机",
+            "点击拍翼，穿过管道",
+            "反弹小球，对战 AI",
+            "敲中地鼠，小心炸弹",
+            "翻转灯格，全部熄灭",
+            "滑动数字，拼回顺序",
+            "寻找出口，收集金币",
+            "记住闪烁，复现顺序"
     };
     private static final Color[] ACCENTS = {
-            Theme.GREEN, Theme.ORANGE, Theme.PURPLE, Theme.YELLOW,
-            Theme.CYAN, Theme.PINK, new Color(45, 212, 191), Theme.RED
+            Theme.GREEN,
+            Theme.ORANGE,
+            Theme.PURPLE,
+            Theme.YELLOW,
+            Theme.CYAN,
+            Theme.PINK,
+            new Color(45, 212, 191),
+            Theme.RED,
+            new Color(56, 189, 248),
+            new Color(251, 191, 36),
+            new Color(232, 121, 249),
+            new Color(163, 230, 53),
+            new Color(253, 224, 71),
+            new Color(96, 165, 250),
+            new Color(52, 211, 153),
+            new Color(192, 132, 252)
     };
-    private static final RoundRectangle2D.Double[] CARDS = new RoundRectangle2D.Double[8];
+    private static final String[] SHORTCUTS = {
+            "1", "2", "3", "4", "5", "6", "7", "8",
+            "9", "0", "Q", "W", "E", "R", "T", "Y"
+    };
+    private static final int[] SHORTCUT_KEYS = {
+            KeyEvent.VK_1, KeyEvent.VK_2, KeyEvent.VK_3, KeyEvent.VK_4,
+            KeyEvent.VK_5, KeyEvent.VK_6, KeyEvent.VK_7, KeyEvent.VK_8,
+            KeyEvent.VK_9, KeyEvent.VK_0, KeyEvent.VK_Q, KeyEvent.VK_W,
+            KeyEvent.VK_E, KeyEvent.VK_R, KeyEvent.VK_T, KeyEvent.VK_Y
+    };
+    private static final RoundRectangle2D.Double[] CARDS = new RoundRectangle2D.Double[16];
 
     static {
         for (int i = 0; i < CARDS.length; i++) {
@@ -71,7 +103,7 @@ public final class MenuPanel extends ScaledScreen {
             CARDS[i] = Theme.round(
                     START_X + col * (CARD_W + GAP_X),
                     START_Y + row * (CARD_H + GAP_Y),
-                    CARD_W, CARD_H, 20);
+                    CARD_W, CARD_H, 18);
         }
     }
 
@@ -132,11 +164,14 @@ public final class MenuPanel extends ScaledScreen {
         addMouseListener(mouse);
         addMouseMotionListener(mouse);
 
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < CARDS.length; i++) {
             final int index = i;
-            installShortcut(KeyEvent.VK_1 + i, "menu-" + i, () -> launch(index));
-            installShortcut(KeyEvent.VK_NUMPAD1 + i, "menu-pad-" + i, () -> launch(index));
+            installShortcut(shortcutKey(i), "menu-" + i, () -> launch(index));
         }
+    }
+
+    private int shortcutKey(int index) {
+        return SHORTCUT_KEYS[index];
     }
 
     @Override
@@ -155,7 +190,8 @@ public final class MenuPanel extends ScaledScreen {
     }
 
     private void installShortcut(int keyCode, String name, Runnable action) {
-        getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(keyCode, 0), name);
+        getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(keyCode, 0), name);
         getActionMap().put(name, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent event) {
@@ -207,25 +243,25 @@ public final class MenuPanel extends ScaledScreen {
     private void drawAmbient(Graphics2D g, long now) {
         double seconds = now / 1_000_000_000.0;
         glow(g, 130 + Math.sin(seconds * 0.2) * 20,
-                170 + Math.cos(seconds * 0.17) * 15, 210, Theme.GREEN, 20);
+                160 + Math.cos(seconds * 0.17) * 15, 210, Theme.GREEN, 18);
         glow(g, 830 + Math.cos(seconds * 0.16) * 20,
-                200 + Math.sin(seconds * 0.22) * 15, 220, Theme.CYAN, 18);
-        glow(g, 190 + Math.sin(seconds * 0.13) * 30,
-                700 + Math.cos(seconds * 0.19) * 12, 230, Theme.PURPLE, 13);
+                200 + Math.sin(seconds * 0.22) * 15, 220, Theme.CYAN, 16);
+        glow(g, 180 + Math.sin(seconds * 0.13) * 30,
+                690 + Math.cos(seconds * 0.19) * 12, 230, Theme.PURPLE, 12);
         glow(g, 780 + Math.sin(seconds * 0.18) * 25,
-                650 + Math.sin(seconds * 0.14) * 20, 240, Theme.ORANGE, 12);
+                660 + Math.sin(seconds * 0.14) * 20, 240, Theme.ORANGE, 11);
 
-        g.setColor(Theme.alpha(Theme.CYAN, 13));
-        g.setStroke(new BasicStroke(1.1f));
-        g.draw(new Ellipse2D.Double(70, 120, 820, 600));
+        g.setColor(Theme.alpha(Theme.CYAN, 11));
+        g.setStroke(new BasicStroke(1f));
+        g.draw(new Ellipse2D.Double(70, 104, 820, 640));
 
-        for (int i = 0; i < 18; i++) {
+        for (int i = 0; i < 20; i++) {
             double phase = i * 1.37 + seconds * (0.08 + (i % 4) * 0.02);
-            double x = 50 + ((i * 149) % 860) + Math.sin(phase) * 14;
-            double y = 60 + ((i * 89) % 690) + Math.cos(phase * 0.8) * 12;
-            int alpha = 22 + (i % 3) * 12;
+            double x = 40 + ((i * 149) % 880) + Math.sin(phase) * 14;
+            double y = 50 + ((i * 89) % 700) + Math.cos(phase * 0.8) * 12;
+            int alpha = 18 + (i % 3) * 10;
             g.setColor(i % 2 == 0 ? Theme.alpha(Theme.GREEN, alpha) : Theme.alpha(Theme.CYAN, alpha));
-            g.fill(Theme.circle(x, y, 1.4 + (i % 3) * 0.45));
+            g.fill(Theme.circle(x, y, 1.3 + (i % 3) * 0.4));
         }
     }
 
@@ -240,38 +276,38 @@ public final class MenuPanel extends ScaledScreen {
     }
 
     private void drawHeader(Graphics2D g) {
-        String tag = "JAVA  ·  SWING  ·  8 款小游戏合集";
+        String tag = "JAVA  ·  SWING  ·  16 款小游戏合集";
         g.setFont(Theme.regular(11));
         FontMetrics tagMetrics = g.getFontMetrics();
         double tagWidth = tagMetrics.stringWidth(tag) + 34;
         double tagX = (DESIGN_WIDTH - tagWidth) / 2.0;
-        Shape tagShape = Theme.round(tagX, 32, tagWidth, 26, 13);
+        Shape tagShape = Theme.round(tagX, 28, tagWidth, 25, 12.5);
         g.setColor(Theme.alpha(Theme.PANEL, 170));
         g.fill(tagShape);
         g.setColor(Theme.alpha(Theme.TEXT, 28));
         g.setStroke(new BasicStroke(1f));
         g.draw(tagShape);
         g.setColor(Theme.alpha(Theme.MUTED, 225));
-        Theme.drawCentered(g, tag, DESIGN_WIDTH / 2.0, 49.5);
+        Theme.drawCentered(g, tag, DESIGN_WIDTH / 2.0, 45.5);
 
         String title = "休闲小游戏";
-        g.setFont(Theme.bold(46));
+        g.setFont(Theme.bold(42));
         FontMetrics titleMetrics = g.getFontMetrics();
         double titleWidth = titleMetrics.stringWidth(title);
         double titleX = (DESIGN_WIDTH - titleWidth) / 2.0;
         g.setColor(Theme.alpha(Color.BLACK, 125));
-        g.drawString(title, (float) titleX + 2, 115 + 3);
+        g.drawString(title, (float) titleX + 2, 105 + 3);
         g.setPaint(new GradientPaint(
-                (float) titleX, 72, Theme.GREEN,
-                (float) (titleX + titleWidth), 118, Theme.CYAN));
-        g.drawString(title, (float) titleX, 115);
+                (float) titleX, 66, Theme.GREEN,
+                (float) (titleX + titleWidth), 108, Theme.CYAN));
+        g.drawString(title, (float) titleX, 105);
 
         g.setFont(Theme.regular(14));
         g.setColor(Theme.alpha(Theme.MUTED, 235));
-        Theme.drawCentered(g, "八款经典小游戏  ·  总有一款适合你", DESIGN_WIDTH / 2.0, 143);
+        Theme.drawCentered(g, "十六款经典小游戏  ·  总有一款适合你", DESIGN_WIDTH / 2.0, 132);
 
         g.setColor(Theme.alpha(Theme.GREEN, 170));
-        g.fill(Theme.round(DESIGN_WIDTH / 2.0 - 30, 155, 60, 3, 1.5));
+        g.fill(Theme.round(DESIGN_WIDTH / 2.0 - 28, 144, 56, 3, 1.5));
     }
 
     private void drawCard(Graphics2D g, long now, int index) {
@@ -279,7 +315,7 @@ public final class MenuPanel extends ScaledScreen {
         Color accent = ACCENTS[index];
         boolean hover = hovered == index;
         boolean down = pressed == index;
-        double lift = hover ? -5 : 0;
+        double lift = hover ? -4 : 0;
         if (down) {
             lift = 2;
         }
@@ -291,477 +327,394 @@ public final class MenuPanel extends ScaledScreen {
         if (hover) {
             g.setPaint(new RadialGradientPaint(
                     new Point2D.Double(x + w / 2, y + h / 2),
-                    (float) (w * 0.82),
+                    (float) (w * 0.8),
                     new float[]{0f, 1f},
                     new Color[]{Theme.alpha(accent, 34), Theme.alpha(accent, 0)}));
-            g.fill(new Ellipse2D.Double(x - w * 0.28, y - h * 0.22, w * 1.56, h * 1.44));
+            g.fill(new Ellipse2D.Double(x - w * 0.25, y - h * 0.4, w * 1.5, h * 1.8));
         }
 
-        g.setColor(new Color(0, 0, 0, 90));
-        g.fill(Theme.round(x, y + 9, w, h, 20));
-
-        Shape card = Theme.round(x, y, w, h, 20);
+        g.setColor(new Color(0, 0, 0, 88));
+        g.fill(Theme.round(x, y + 7, w, h, 18));
+        Shape card = Theme.round(x, y, w, h, 18);
         g.setPaint(new GradientPaint(
                 (float) x, (float) y, Theme.mix(Theme.PANEL, accent, 0.025),
                 (float) x, (float) (y + h), Theme.PANEL_ALT));
         g.fill(card);
-        g.setColor(Theme.alpha(accent, hover ? 165 : 50));
-        g.setStroke(new BasicStroke(hover ? 1.7f : 1.1f));
+        g.setColor(Theme.alpha(accent, hover ? 165 : 48));
+        g.setStroke(new BasicStroke(hover ? 1.6f : 1.1f));
         g.draw(card);
-        g.setColor(new Color(255, 255, 255, hover ? 22 : 12));
-        g.draw(Theme.round(x + 1, y + 1, w - 2, h - 2, 19));
+        g.setColor(new Color(255, 255, 255, hover ? 20 : 10));
+        g.draw(Theme.round(x + 1, y + 1, w - 2, h - 2, 17));
 
-        double previewX = x + 12;
-        double previewY = y + 12;
-        double previewW = w - 24;
-        double previewH = 104;
-        drawPreview(g, index, previewX, previewY, previewW, previewH, accent, now);
+        double iconX = x + 10;
+        double iconY = y + 10;
+        double iconSize = 72;
+        drawIconBase(g, iconX, iconY, iconSize, accent, hover);
+        drawIcon(g, index, iconX, iconY, iconSize, accent, now);
 
-        g.setFont(Theme.bold(19));
+        g.setFont(Theme.bold(15.5f));
         g.setColor(Theme.TEXT);
-        g.drawString(TITLES[index], (float) (x + 14), (float) (y + 145));
+        g.drawString(TITLES[index], (float) (x + 92), (float) (y + 34));
 
-        g.setFont(Theme.regular(9));
-        g.setColor(Theme.alpha(accent, 200));
-        Theme.drawRight(g, ENGLISH[index], x + w - 14, y + 143);
-
-        g.setFont(Theme.regular(10.5f));
+        g.setFont(Theme.regular(9.5f));
         g.setColor(Theme.alpha(Theme.MUTED, 230));
-        g.drawString(DESCRIPTIONS[index], (float) (x + 14), (float) (y + 166));
+        g.drawString(DESCRIPTIONS[index], (float) (x + 92), (float) (y + 53));
 
-        Shape button = Theme.round(x + 14, y + 192, w - 28, 38, 11);
-        g.setColor(Theme.alpha(accent, hover ? 52 : 24));
-        g.fill(button);
-        g.setColor(Theme.alpha(accent, hover ? 145 : 65));
-        g.setStroke(new BasicStroke(1.1f));
-        g.draw(button);
-
-        Shape keycap = Theme.round(x + 22, y + 200, 22, 22, 6);
-        g.setColor(Theme.alpha(accent, hover ? 50 : 30));
+        Shape keycap = Theme.round(x + 10, y + 91, 24, 22, 6);
+        g.setColor(Theme.alpha(accent, hover ? 48 : 25));
         g.fill(keycap);
-        g.setColor(Theme.alpha(accent, hover ? 170 : 100));
+        g.setColor(Theme.alpha(accent, hover ? 160 : 85));
+        g.setStroke(new BasicStroke(1f));
         g.draw(keycap);
         g.setFont(Theme.bold(10));
         g.setColor(accent);
-        Theme.drawCentered(g, String.valueOf(index + 1), x + 33, y + 215);
+        Theme.drawCentered(g, SHORTCUTS[index], x + 22, y + 106);
 
-        g.setFont(Theme.bold(12));
+        g.setFont(Theme.bold(11));
         g.setColor(accent);
-        Theme.drawCentered(g, "开始游戏", x + w / 2.0 + 4, y + 216);
-        g.drawString("→", (float) (x + w - 35 + (hover ? 2 : 0)), (float) (y + 216));
+        g.drawString("开始 →", (float) (x + 43), (float) (y + 107));
+
+        if (index >= 8) {
+            g.setFont(Theme.bold(8));
+            g.setColor(Theme.alpha(accent, 140));
+            Theme.drawRight(g, "NEW", x + w - 12, y + 24);
+        }
     }
 
-    private void drawPreview(Graphics2D g, int index, double x, double y, double w, double h,
-                             Color accent, long now) {
+    private void drawIconBase(Graphics2D g, double x, double y, double size,
+                              Color accent, boolean hover) {
+        Shape tile = Theme.round(x, y, size, size, 15);
+        g.setPaint(new GradientPaint(
+                (float) x, (float) y, new Color(12, 18, 28),
+                (float) x, (float) (y + size), new Color(18, 27, 37)));
+        g.fill(tile);
+        g.setPaint(new RadialGradientPaint(
+                new Point2D.Double(x + size * 0.65, y + size * 0.3),
+                (float) (size * 0.8),
+                new float[]{0f, 1f},
+                new Color[]{Theme.alpha(accent, hover ? 45 : 28), Theme.alpha(accent, 0)}));
+        g.fill(tile);
+        g.setColor(Theme.alpha(accent, hover ? 110 : 55));
+        g.setStroke(new BasicStroke(1f));
+        g.draw(tile);
+    }
+
+    private void drawIcon(Graphics2D g, int index, double x, double y,
+                          double size, Color accent, long now) {
         Graphics2D p = (Graphics2D) g.create();
         try {
-            p.clip(Theme.round(x, y, w, h, 12));
-            g.setPaint(new GradientPaint(
-                    (float) x, (float) y, new Color(8, 13, 21),
-                    (float) x, (float) (y + h), new Color(12, 18, 27)));
-            g.fill(Theme.round(x, y, w, h, 12));
-            p.setPaint(new RadialGradientPaint(
-                    new Point2D.Double(x + w * 0.72, y + h * 0.24),
-                    (float) (w * 0.65),
-                    new float[]{0f, 1f},
-                    new Color[]{Theme.alpha(accent, 25), Theme.alpha(accent, 0)}));
-            p.fill(new Ellipse2D.Double(x, y - h * 0.7, w, h * 2.2));
-
+            p.clip(Theme.round(x, y, size, size, 15));
+            double cx = x + size / 2;
+            double cy = y + size / 2;
             switch (index) {
-                case 0 -> previewSnake(p, x, y, w, h, accent, now);
-                case 1 -> previewPinball(p, x, y, w, h, accent);
-                case 2 -> previewTetris(p, x, y, w, h, accent);
-                case 3 -> preview2048(p, x, y, w, h, accent);
-                case 4 -> previewMines(p, x, y, w, h, accent);
-                case 5 -> previewGomoku(p, x, y, w, h, accent);
-                case 6 -> previewMemory(p, x, y, w, h, accent);
-                default -> previewSokoban(p, x, y, w, h, accent);
+                case 0 -> { // snake
+                    p.setColor(new Color(255, 255, 255, 10));
+                    p.setStroke(new BasicStroke(1f));
+                    for (int i = 1; i < 5; i++) {
+                        p.drawLine((int) (x + i * size / 5), (int) (y + 8),
+                                (int) (x + i * size / 5), (int) (y + size - 8));
+                        p.drawLine((int) (x + 8), (int) (y + i * size / 5),
+                                (int) (x + size - 8), (int) (y + i * size / 5));
+                    }
+                    p.setStroke(new BasicStroke(9f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    int[][] path = {{1, 3}, {2, 3}, {3, 3}, {3, 2}, {4, 2}, {5, 2}};
+                    double ox = x + size * 0.08;
+                    double oy = y + size * 0.12;
+                    double cell = size * 0.14;
+                    for (int i = path.length - 1; i > 0; i--) {
+                        float t = 1f - (i - 1) / (float) (path.length - 1);
+                        p.setColor(Theme.mix(new Color(22, 78, 46), accent, t));
+                        p.drawLine((int) (ox + path[i][0] * cell), (int) (oy + path[i][1] * cell),
+                                (int) (ox + path[i - 1][0] * cell), (int) (oy + path[i - 1][1] * cell));
+                    }
+                    p.setColor(accent);
+                    p.fill(Theme.circle(ox + 5 * cell + 3, oy + 2 * cell + 3, 5));
+                    p.setColor(Theme.RED);
+                    double pulse = 1 + 0.08 * Math.sin(now / 160_000_000.0);
+                    p.fill(Theme.circle(x + size * 0.75, y + size * 0.26, 5.5 * pulse));
+                    p.setColor(Theme.GREEN);
+                    p.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    p.drawLine((int) (x + size * 0.76), (int) (y + size * 0.16),
+                            (int) (x + size * 0.8), (int) (y + size * 0.12));
+                }
+                case 1 -> { // breakout
+                    Color[] colors = {Theme.PINK, Theme.ORANGE, Theme.YELLOW};
+                    for (int row = 0; row < 3; row++) {
+                        for (int col = 0; col < 4; col++) {
+                            p.setColor(colors[row]);
+                            p.fill(Theme.round(x + 9 + col * 14, y + 10 + row * 10, 11, 7, 2));
+                        }
+                    }
+                    p.setColor(Theme.CYAN);
+                    p.fill(Theme.circle(x + size * 0.66, y + size * 0.63, 5));
+                    p.setColor(new Color(186, 230, 253));
+                    p.fill(Theme.round(x + 14, y + size - 18, size - 28, 7, 3.5));
+                }
+                case 2 -> { // tetris
+                    drawMiniBlock(p, x + 18, y + 12, 14, Theme.PURPLE);
+                    drawMiniBlock(p, x + 32, y + 12, 14, Theme.PURPLE);
+                    drawMiniBlock(p, x + 46, y + 12, 14, Theme.PURPLE);
+                    drawMiniBlock(p, x + 32, y + 26, 14, Theme.PURPLE);
+                    drawMiniBlock(p, x + 30, y + 44, 14, Theme.CYAN);
+                    drawMiniBlock(p, x + 16, y + 58, 14, Theme.CYAN);
+                    drawMiniBlock(p, x + 30, y + 58, 14, Theme.CYAN);
+                    drawMiniBlock(p, x + 44, y + 58, 14, Theme.CYAN);
+                }
+                case 3 -> { // 2048
+                    int[][] values = {{2, 4}, {8, 16}};
+                    Color[] colors = {new Color(238, 228, 218), new Color(237, 224, 200),
+                            new Color(242, 177, 121), new Color(245, 149, 99)};
+                    for (int row = 0; row < 2; row++) {
+                        for (int col = 0; col < 2; col++) {
+                            double tx = x + 16 + col * 25;
+                            double ty = y + 16 + row * 25;
+                            p.setColor(colors[row * 2 + col]);
+                            p.fill(Theme.round(tx, ty, 21, 21, 4));
+                            p.setFont(Theme.bold(9));
+                            p.setColor(row == 0 ? new Color(70, 55, 43) : Color.WHITE);
+                            Theme.drawCentered(p, String.valueOf(values[row][col]), tx + 10.5, ty + 14);
+                        }
+                    }
+                }
+                case 4 -> { // mines
+                    for (int row = 0; row < 3; row++) {
+                        for (int col = 0; col < 3; col++) {
+                            double tx = x + 12 + col * 17;
+                            double ty = y + 12 + row * 17;
+                            boolean revealed = row == 0 && col < 2;
+                            p.setColor(revealed ? new Color(8, 13, 21) : new Color(38, 52, 70));
+                            p.fill(Theme.round(tx, ty, 14, 14, 3));
+                            p.setColor(new Color(255, 255, 255, 20));
+                            p.setStroke(new BasicStroke(0.7f));
+                            p.draw(Theme.round(tx, ty, 14, 14, 3));
+                        }
+                    }
+                    p.setFont(Theme.bold(9));
+                    p.setColor(new Color(96, 165, 250));
+                    p.drawString("1", (float) x + 16, (float) y + 24);
+                    p.setColor(Theme.GREEN);
+                    p.drawString("2", (float) x + 33, (float) y + 24);
+                    p.setColor(Theme.RED);
+                    p.fill(Theme.circle(x + 52, y + 55, 5));
+                    p.setColor(Theme.RED);
+                    Path2D.Double flag = new Path2D.Double();
+                    flag.moveTo(x + 24, y + 49);
+                    flag.lineTo(x + 32, y + 53);
+                    flag.lineTo(x + 24, y + 57);
+                    flag.closePath();
+                    p.fill(flag);
+                    p.setColor(new Color(203, 213, 225));
+                    p.drawLine((int) (x + 24), (int) (y + 49), (int) (x + 24), (int) (y + 61));
+                }
+                case 5 -> { // gomoku
+                    p.setColor(new Color(251, 191, 36, 55));
+                    p.setStroke(new BasicStroke(1f));
+                    for (int i = 0; i < 5; i++) {
+                        p.drawLine((int) (x + 12), (int) (y + 12 + i * 12),
+                                (int) (x + size - 12), (int) (y + 12 + i * 12));
+                        p.drawLine((int) (x + 12 + i * 12), (int) (y + 12),
+                                (int) (x + 12 + i * 12), (int) (y + size - 12));
+                    }
+                    for (int i = 0; i < 4; i++) {
+                        p.setColor(new Color(15, 23, 42));
+                        p.fill(Theme.circle(x + 18 + i * 11, y + 24 + i * 5, 4.5));
+                        p.setColor(Color.WHITE);
+                        p.fill(Theme.circle(x + 23 + i * 11, y + 30 + i * 5, 4.5));
+                    }
+                }
+                case 6 -> { // memory
+                    p.setColor(new Color(34, 48, 64));
+                    p.fill(Theme.round(x + 12, y + 14, 22, 30, 5));
+                    p.setColor(Theme.alpha(accent, 100));
+                    p.draw(Theme.round(x + 12, y + 14, 22, 30, 5));
+                    p.fill(Theme.round(x + 38, y + 28, 22, 30, 5));
+                    p.setColor(Theme.YELLOW);
+                    drawStar(p, x + 23, y + 29, 8);
+                    p.setColor(Theme.PINK);
+                    drawHeart(p, x + 49, y + 43, 7);
+                }
+                case 7 -> { // sokoban
+                    p.setColor(new Color(255, 255, 255, 10));
+                    p.fillRect((int) x + 12, (int) y + 12, 48, 48);
+                    p.setColor(Theme.GREEN);
+                    p.setStroke(new BasicStroke(1.4f));
+                    p.draw(Theme.circle(x + 50, y + 22, 5));
+                    p.setColor(Theme.ORANGE);
+                    p.fill(Theme.round(x + 22, y + 24, 22, 22, 4));
+                    p.setColor(new Color(80, 35, 12, 160));
+                    p.setStroke(new BasicStroke(1.4f));
+                    p.drawLine((int) x + 27, (int) y + 29, (int) x + 39, (int) y + 41);
+                    p.drawLine((int) x + 39, (int) y + 29, (int) x + 27, (int) y + 41);
+                    p.setColor(Theme.CYAN);
+                    p.fill(Theme.circle(x + 24, y + 56, 8));
+                    p.setColor(new Color(8, 47, 73));
+                    p.fill(Theme.circle(x + 21, y + 54, 1.4));
+                    p.fill(Theme.circle(x + 27, y + 54, 1.4));
+                }
+                case 8 -> { // space
+                    p.setColor(new Color(255, 255, 255, 80));
+                    for (int i = 0; i < 12; i++) {
+                        p.fill(Theme.circle(x + 8 + (i * 13) % 56, y + 8 + (i * 23) % 56, 1));
+                    }
+                    p.setColor(Theme.PINK);
+                    p.fill(Theme.circle(x + 50, y + 22, 6));
+                    p.setColor(Theme.CYAN);
+                    Path2D.Double ship = new Path2D.Double();
+                    ship.moveTo(x + 36, y + 18);
+                    ship.lineTo(x + 47, y + 44);
+                    ship.lineTo(x + 36, y + 38);
+                    ship.lineTo(x + 25, y + 44);
+                    ship.closePath();
+                    p.fill(ship);
+                    p.setColor(Theme.YELLOW);
+                    p.fill(Theme.circle(x + 36, y + 32, 2.5));
+                    p.setColor(Theme.alpha(Theme.YELLOW, 150));
+                    p.setStroke(new BasicStroke(1.5f));
+                    p.drawLine((int) x + 36, (int) y + 48, (int) x + 36, (int) y + 56);
+                }
+                case 9 -> { // flappy
+                    p.setColor(new Color(56, 189, 248, 65));
+                    p.fill(Theme.circle(x + 48, y + 18, 10));
+                    p.setColor(Theme.GREEN);
+                    p.fill(Theme.round(x + 46, y + 6, 11, 26, 4));
+                    p.fill(Theme.round(x + 46, y + 44, 11, 24, 4));
+                    p.setColor(Theme.YELLOW);
+                    p.fill(Theme.circle(x + 27, y + 34, 10));
+                    p.setColor(Theme.ORANGE);
+                    Path2D.Double beak = new Path2D.Double();
+                    beak.moveTo(x + 37, y + 32);
+                    beak.lineTo(x + 45, y + 36);
+                    beak.lineTo(x + 37, y + 39);
+                    beak.closePath();
+                    p.fill(beak);
+                    p.setColor(Color.WHITE);
+                    p.fill(Theme.circle(x + 30, y + 30, 3.5));
+                    p.setColor(new Color(15, 23, 42));
+                    p.fill(Theme.circle(x + 31.5, y + 30, 1.5));
+                }
+                case 10 -> { // pong
+                    p.setColor(new Color(255, 255, 255, 25));
+                    p.setStroke(new BasicStroke(1f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND,
+                            1f, new float[]{3f, 4f}, 0f));
+                    p.drawLine((int) cx, (int) y + 12, (int) cx, (int) (y + size - 12));
+                    p.setColor(Theme.CYAN);
+                    p.fill(Theme.round(x + 10, y + 20, 6, 28, 3));
+                    p.setColor(Theme.PINK);
+                    p.fill(Theme.round(x + size - 16, y + 34, 6, 28, 3));
+                    p.setPaint(new RadialGradientPaint(
+                            new Point2D.Double(cx, cy),
+                            12f,
+                            new float[]{0f, 1f},
+                            new Color[]{Color.WHITE, Theme.CYAN}));
+                    p.fill(Theme.circle(cx, cy, 5.5));
+                }
+                case 11 -> { // whack
+                    p.setColor(new Color(20, 70, 48));
+                    p.fill(new Ellipse2D.Double(x + 12, y + 44, 50, 18));
+                    p.setColor(new Color(8, 27, 20));
+                    p.fill(new Ellipse2D.Double(x + 17, y + 46, 40, 12));
+                    p.setColor(new Color(180, 124, 82));
+                    p.fill(Theme.circle(cx, y + 34, 15));
+                    p.setColor(new Color(120, 72, 48));
+                    p.fill(Theme.circle(cx - 11, y + 22, 5));
+                    p.fill(Theme.circle(cx + 11, y + 22, 5));
+                    p.setColor(Color.WHITE);
+                    p.fill(Theme.circle(cx - 5, y + 30, 3));
+                    p.fill(Theme.circle(cx + 5, y + 30, 3));
+                    p.setColor(new Color(15, 23, 42));
+                    p.fill(Theme.circle(cx - 5, y + 30, 1.4));
+                    p.fill(Theme.circle(cx + 5, y + 30, 1.4));
+                    p.setColor(new Color(253, 186, 116));
+                    p.fill(Theme.circle(cx, y + 38, 2.5));
+                }
+                case 12 -> { // lights
+                    for (int row = 0; row < 3; row++) {
+                        for (int col = 0; col < 3; col++) {
+                            boolean on = (row + col) % 2 == 0;
+                            double lx = x + 18 + col * 14;
+                            double ly = y + 18 + row * 14;
+                            if (on) {
+                                p.setPaint(new RadialGradientPaint(
+                                        new Point2D.Double(lx, ly), 10f,
+                                        new float[]{0f, 1f},
+                                        new Color[]{Theme.alpha(Theme.YELLOW, 70), Theme.alpha(Theme.YELLOW, 0)}));
+                                p.fill(Theme.circle(lx, ly, 10));
+                            }
+                            p.setColor(on ? Theme.YELLOW : new Color(255, 255, 255, 18));
+                            p.fill(Theme.round(lx - 4.5, ly - 4.5, 9, 9, 3));
+                        }
+                    }
+                }
+                case 13 -> { // sliding puzzle
+                    p.setColor(new Color(255, 255, 255, 8));
+                    p.fill(Theme.round(x + 14, y + 14, 44, 44, 7));
+                    int[][] values = {{1, 2}, {3, 0}};
+                    for (int row = 0; row < 2; row++) {
+                        for (int col = 0; col < 2; col++) {
+                            if (values[row][col] == 0) {
+                                continue;
+                            }
+                            double tx = x + 17 + col * 21;
+                            double ty = y + 17 + row * 21;
+                            Color tile = Theme.mix(Theme.CYAN, Theme.PURPLE,
+                                    values[row][col] / 4.0);
+                            p.setColor(tile);
+                            p.fill(Theme.round(tx, ty, 18, 18, 4));
+                            p.setFont(Theme.bold(10));
+                            p.setColor(Color.WHITE);
+                            Theme.drawCentered(p, String.valueOf(values[row][col]), tx + 9, ty + 13);
+                        }
+                    }
+                }
+                case 14 -> { // maze
+                    p.setColor(new Color(74, 222, 128, 55));
+                    p.setStroke(new BasicStroke(2f));
+                    for (int i = 0; i < 4; i++) {
+                        p.drawLine((int) x + 12, (int) y + 14 + i * 12,
+                                (int) x + 28 + (i % 2) * 12, (int) y + 14 + i * 12);
+                        p.drawLine((int) x + 52, (int) y + 26 + i * 12,
+                                (int) x + 38 - (i % 2) * 12, (int) y + 26 + i * 12);
+                    }
+                    p.setColor(Theme.CYAN);
+                    p.fill(Theme.circle(x + 18, y + 56, 4));
+                    p.setColor(Theme.GREEN);
+                    p.setStroke(new BasicStroke(1.6f));
+                    p.draw(Theme.circle(x + 55, y + 17, 5));
+                    p.setColor(Theme.YELLOW);
+                    p.fill(Theme.circle(x + 38, y + 34, 2));
+                }
+                default -> { // simon
+                    p.setColor(Theme.GREEN);
+                    p.fill(Theme.round(x + 12, y + 12, 23, 23, 6));
+                    p.setColor(Theme.RED);
+                    p.fill(Theme.round(x + 37, y + 12, 23, 23, 6));
+                    p.setColor(Theme.YELLOW);
+                    p.fill(Theme.round(x + 12, y + 37, 23, 23, 6));
+                    p.setColor(Theme.CYAN);
+                    p.fill(Theme.round(x + 37, y + 37, 23, 23, 6));
+                    p.setColor(new Color(9, 14, 23));
+                    p.fill(Theme.circle(cx, cy, 10));
+                    p.setColor(Theme.TEXT);
+                    p.setFont(Theme.bold(8));
+                    Theme.drawCentered(p, "SIMON", cx, cy + 3);
+                }
             }
-
-            g.setColor(Theme.alpha(accent, 45));
-            g.setStroke(new BasicStroke(1.2f));
-            g.draw(Theme.round(x + 0.5, y + 0.5, w - 1, h - 1, 11.5));
         } finally {
             p.dispose();
         }
     }
 
-    private void previewSnake(Graphics2D g, double x, double y, double w, double h,
-                              Color accent, long now) {
-        int cols = 12;
-        int rows = 5;
-        double cell = Math.min((w - 20) / cols, (h - 16) / rows);
-        double ox = x + (w - cols * cell) / 2.0;
-        double oy = y + (h - rows * cell) / 2.0;
-        g.setColor(new Color(255, 255, 255, 10));
-        g.setStroke(new BasicStroke(1f));
-        for (int i = 1; i < cols; i++) {
-            g.drawLine((int) Math.round(ox + i * cell), (int) Math.round(oy),
-                    (int) Math.round(ox + i * cell), (int) Math.round(oy + rows * cell));
-        }
-        for (int i = 1; i < rows; i++) {
-            g.drawLine((int) Math.round(ox), (int) Math.round(oy + i * cell),
-                    (int) Math.round(ox + cols * cell), (int) Math.round(oy + i * cell));
-        }
-
-        int[][] path = {
-                {1, 3}, {2, 3}, {3, 3}, {4, 3}, {4, 2}, {5, 2},
-                {6, 2}, {7, 2}, {7, 3}, {8, 3}, {9, 3}
-        };
-        g.setStroke(new BasicStroke((float) (cell * 0.92), BasicStroke.CAP_ROUND,
-                BasicStroke.JOIN_ROUND));
-        g.setColor(Theme.alpha(accent, 22));
-        for (int i = 1; i < path.length; i++) {
-            g.drawLine((int) Math.round(ox + (path[i - 1][0] + 0.5) * cell),
-                    (int) Math.round(oy + (path[i - 1][1] + 0.5) * cell),
-                    (int) Math.round(ox + (path[i][0] + 0.5) * cell),
-                    (int) Math.round(oy + (path[i][1] + 0.5) * cell));
-        }
-        g.setStroke(new BasicStroke((float) (cell * 0.7), BasicStroke.CAP_ROUND,
-                BasicStroke.JOIN_ROUND));
-        for (int i = path.length - 1; i > 0; i--) {
-            float t = 1f - (i - 1) / (float) (path.length - 1);
-            g.setColor(Theme.mix(new Color(22, 78, 46), accent, t));
-            g.drawLine((int) Math.round(ox + (path[i][0] + 0.5) * cell),
-                    (int) Math.round(oy + (path[i][1] + 0.5) * cell),
-                    (int) Math.round(ox + (path[i - 1][0] + 0.5) * cell),
-                    (int) Math.round(oy + (path[i - 1][1] + 0.5) * cell));
-        }
-        int[] head = path[path.length - 1];
-        double hx = ox + (head[0] + 0.5) * cell;
-        double hy = oy + (head[1] + 0.5) * cell;
-        g.setPaint(new RadialGradientPaint(
-                new Point2D.Double(hx - cell * 0.12, hy - cell * 0.12),
-                (float) (cell * 0.62),
-                new float[]{0f, 1f},
-                new Color[]{new Color(134, 239, 172), accent}));
-        g.fill(Theme.circle(hx, hy, cell * 0.44));
-        g.setColor(new Color(8, 20, 14));
-        g.fill(Theme.circle(hx + cell * 0.14, hy - cell * 0.18, cell * 0.09));
-        g.fill(Theme.circle(hx + cell * 0.14, hy + cell * 0.18, cell * 0.09));
-
-        double fx = ox + 10.5 * cell;
-        double fy = oy + 1.5 * cell;
-        double pulse = 1.0 + 0.06 * Math.sin(now / 160_000_000.0);
-        g.setPaint(new RadialGradientPaint(
-                new Point2D.Double(fx, fy),
-                (float) (cell * 1.1),
-                new float[]{0f, 1f},
-                new Color[]{Theme.alpha(Theme.RED, 65), Theme.alpha(Theme.RED, 0)}));
-        g.fill(Theme.circle(fx, fy, cell * 1.1));
-        g.setPaint(new RadialGradientPaint(
-                new Point2D.Double(fx - 1.5, fy - 1.5),
-                (float) (cell * 0.48 * pulse),
-                new float[]{0f, 1f},
-                new Color[]{new Color(254, 202, 202), new Color(239, 68, 68)}));
-        g.fill(Theme.circle(fx, fy, cell * 0.38 * pulse));
-    }
-
-    private void previewPinball(Graphics2D g, double x, double y, double w, double h, Color accent) {
-        int cols = 6;
-        int rows = 3;
-        double bw = 22;
-        double bh = 9;
-        double gap = 4;
-        double startX = x + (w - (cols * bw + (cols - 1) * gap)) / 2.0;
-        double startY = y + 12;
-        Color[] colors = {Theme.PINK, Theme.ORANGE, Theme.YELLOW};
-        for (int row = 0; row < rows; row++) {
-            for (int col = 0; col < cols; col++) {
-                double bx = startX + col * (bw + gap);
-                double by = startY + row * (bh + 5);
-                g.setPaint(new GradientPaint(
-                        (float) bx, (float) by, colors[row].brighter(),
-                        (float) bx, (float) (by + bh), colors[row].darker()));
-                g.fill(Theme.round(bx, by, bw, bh, 3));
-                g.setColor(new Color(255, 255, 255, 55));
-                g.fill(Theme.round(bx + 3, by + 2.5, bw - 6, 2, 1));
-            }
-        }
-
-        double bx = x + w * 0.66;
-        double by = y + h * 0.68;
-        for (int i = 5; i >= 1; i--) {
-            g.setColor(Theme.alpha(Theme.CYAN, 10 + (6 - i) * 10));
-            g.fill(Theme.circle(bx - i * 7, by + i * 4.5, 5.2 - i * 0.55));
-        }
-        g.setPaint(new RadialGradientPaint(
-                new Point2D.Double(bx, by),
-                17f,
-                new float[]{0f, 1f},
-                new Color[]{Theme.alpha(Theme.CYAN, 75), Theme.alpha(Theme.CYAN, 0)}));
-        g.fill(Theme.circle(bx, by, 17));
-        g.setPaint(new RadialGradientPaint(
-                new Point2D.Double(bx - 2, by - 2.5),
-                7f,
-                new float[]{0f, 1f},
-                new Color[]{Color.WHITE, new Color(14, 165, 233)}));
-        g.fill(Theme.circle(bx, by, 6.5));
-
-        double paddleW = 78;
-        double paddleX = x + (w - paddleW) / 2.0;
-        double paddleY = y + h - 22;
-        g.setColor(Theme.alpha(Theme.CYAN, 35));
-        g.fill(Theme.round(paddleX - 4, paddleY - 4, paddleW + 8, 16, 8));
-        g.setPaint(new GradientPaint(
-                (float) paddleX, (float) paddleY, new Color(186, 230, 253),
-                (float) paddleX, (float) (paddleY + 10), new Color(2, 132, 199)));
-        g.fill(Theme.round(paddleX, paddleY, paddleW, 10, 5));
-    }
-
-    private void previewTetris(Graphics2D g, double x, double y, double w, double h, Color accent) {
-        int cols = 7;
-        int rows = 5;
-        double cell = 15;
-        double ox = x + (w - cols * cell) / 2.0;
-        double oy = y + (h - rows * cell) / 2.0;
-        g.setColor(new Color(255, 255, 255, 8));
-        g.setStroke(new BasicStroke(1f));
-        for (int i = 0; i <= cols; i++) {
-            g.drawLine((int) (ox + i * cell), (int) oy,
-                    (int) (ox + i * cell), (int) (oy + rows * cell));
-        }
-        for (int i = 0; i <= rows; i++) {
-            g.drawLine((int) ox, (int) (oy + i * cell),
-                    (int) (ox + cols * cell), (int) (oy + i * cell));
-        }
-
-        Color[][] stack = {
-                {null, Theme.PURPLE, null},
-                {Theme.ORANGE, Theme.PURPLE, Theme.ORANGE}
-        };
-        int startRow = rows - 2;
-        for (int r = 0; r < stack.length; r++) {
-            for (int c = 0; c < stack[r].length; c++) {
-                if (stack[r][c] != null) {
-                    miniBlock(g, ox + (c + 2) * cell, oy + (startRow + r) * cell,
-                            cell, stack[r][c]);
-                }
-            }
-        }
-        miniBlock(g, ox + 3.5 * cell, oy + 0.3 * cell, cell, Theme.CYAN);
-        miniBlock(g, ox + 2.5 * cell, oy + 1.3 * cell, cell, Theme.CYAN);
-        miniBlock(g, ox + 3.5 * cell, oy + 1.3 * cell, cell, Theme.CYAN);
-        miniBlock(g, ox + 4.5 * cell, oy + 1.3 * cell, cell, Theme.CYAN);
-    }
-
-    private void miniBlock(Graphics2D g, double x, double y, double cell, Color color) {
-        Shape shape = Theme.round(x + 1, y + 1, cell - 2, cell - 2, 3);
+    private void drawMiniBlock(Graphics2D g, double x, double y, double size, Color color) {
         g.setPaint(new GradientPaint(
                 (float) x, (float) y, color.brighter(),
-                (float) x, (float) (y + cell), color.darker()));
+                (float) x, (float) (y + size), color.darker()));
+        Shape shape = Theme.round(x + 1, y + 1, size - 2, size - 2, 3);
         g.fill(shape);
-        g.setColor(new Color(255, 255, 255, 70));
-        g.setStroke(new BasicStroke(0.8f));
+        g.setColor(new Color(255, 255, 255, 55));
         g.draw(shape);
-        g.setColor(new Color(255, 255, 255, 60));
-        g.fill(Theme.round(x + 3, y + 3, cell - 6, 2, 1));
     }
 
-    private void preview2048(Graphics2D g, double x, double y, double w, double h, Color accent) {
-        int[][] values = {
-                {2, 4, 8, 16},
-                {0, 2, 32, 64},
-                {0, 0, 4, 128},
-                {0, 0, 0, 2}
-        };
-        double cell = 18;
-        double gap = 3;
-        double total = 4 * cell + 3 * gap;
-        double ox = x + (w - total) / 2.0;
-        double oy = y + (h - total) / 2.0;
-        for (int row = 0; row < 4; row++) {
-            for (int col = 0; col < 4; col++) {
-                double tx = ox + col * (cell + gap);
-                double ty = oy + row * (cell + gap);
-                Shape shape = Theme.round(tx, ty, cell, cell, 4);
-                if (values[row][col] == 0) {
-                    g.setColor(new Color(255, 255, 255, 10));
-                    g.fill(shape);
-                    continue;
-                }
-                Color tile = shift2048Color(values[row][col]);
-                g.setPaint(new GradientPaint(
-                        (float) tx, (float) ty, tile.brighter(),
-                        (float) tx, (float) (ty + cell), tile.darker()));
-                g.fill(shape);
-                g.setColor(new Color(255, 255, 255, 45));
-                g.setStroke(new BasicStroke(0.8f));
-                g.draw(shape);
-                g.setFont(Theme.bold(values[row][col] >= 100 ? 7f : 9f));
-                g.setColor(values[row][col] <= 4 ? new Color(70, 55, 43) : Color.WHITE);
-                Theme.drawCentered(g, String.valueOf(values[row][col]), tx + cell / 2.0, ty + cell / 2.0 + 3);
-            }
-        }
-    }
-
-    private Color shift2048Color(int value) {
-        return switch (value) {
-            case 2 -> new Color(238, 228, 218);
-            case 4 -> new Color(237, 224, 200);
-            case 8 -> new Color(242, 177, 121);
-            case 16 -> new Color(245, 149, 99);
-            case 32 -> new Color(246, 124, 95);
-            case 64 -> new Color(246, 94, 59);
-            case 128 -> new Color(237, 207, 114);
-            default -> new Color(237, 197, 63);
-        };
-    }
-
-    private void previewMines(Graphics2D g, double x, double y, double w, double h, Color accent) {
-        int cols = 7;
-        int rows = 3;
-        double cell = 20;
-        double gap = 2;
-        double totalW = cols * cell + (cols - 1) * gap;
-        double totalH = rows * cell + (rows - 1) * gap;
-        double ox = x + (w - totalW) / 2.0;
-        double oy = y + (h - totalH) / 2.0;
-        for (int row = 0; row < rows; row++) {
-            for (int col = 0; col < cols; col++) {
-                double cx = ox + col * (cell + gap);
-                double cy = oy + row * (cell + gap);
-                boolean revealed = (row == 0 && col < 3) || (row == 1 && col == 2);
-                Shape shape = Theme.round(cx, cy, cell, cell, 3);
-                if (revealed) {
-                    g.setColor(new Color(10, 16, 26));
-                    g.fill(shape);
-                    g.setColor(new Color(255, 255, 255, 18));
-                    g.draw(shape);
-                } else {
-                    g.setPaint(new GradientPaint(
-                            (float) cx, (float) cy, new Color(38, 52, 70),
-                            (float) cx, (float) (cy + cell), new Color(24, 34, 48)));
-                    g.fill(shape);
-                    g.setColor(Theme.alpha(accent, 40));
-                    g.draw(shape);
-                }
-            }
-        }
-        g.setFont(Theme.bold(11));
-        g.setColor(new Color(96, 165, 250));
-        Theme.drawCentered(g, "1", ox + cell / 2.0 + 2, oy + cell / 2.0 + 4);
-        g.setColor(new Color(74, 222, 128));
-        Theme.drawCentered(g, "2", ox + (cell + gap) + cell / 2.0,
-                oy + cell / 2.0 + 4);
-        g.setColor(new Color(248, 113, 113));
-        Theme.drawCentered(g, "3", ox + 2 * (cell + gap) + cell / 2.0,
-                oy + cell / 2.0 + 4);
-
-        double fx = ox + 5 * (cell + gap) + cell / 2.0;
-        double fy = oy + cell / 2.0;
-        g.setColor(new Color(203, 213, 225));
-        g.setStroke(new BasicStroke(1.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        g.drawLine((int) fx, (int) (fy - 6), (int) fx, (int) (fy + 6));
-        Path2D.Double flag = new Path2D.Double();
-        flag.moveTo(fx, fy - 6);
-        flag.lineTo(fx - 6, fy - 2);
-        flag.lineTo(fx, fy + 2);
-        flag.closePath();
-        g.setColor(Theme.RED);
-        g.fill(flag);
-
-        double mx = ox + 2 * (cell + gap) + cell / 2.0;
-        double my = oy + (cell + gap) + cell / 2.0;
-        g.setColor(Theme.RED);
-        g.fill(Theme.circle(mx, my, 5));
-        g.setColor(Theme.alpha(Theme.RED, 160));
-        g.setStroke(new BasicStroke(1f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        for (int i = 0; i < 4; i++) {
-            double angle = Math.PI * i / 2;
-            g.drawLine((int) (mx + Math.cos(angle) * 4), (int) (my + Math.sin(angle) * 4),
-                    (int) (mx + Math.cos(angle) * 7.5), (int) (my + Math.sin(angle) * 7.5));
-        }
-    }
-
-    private void previewGomoku(Graphics2D g, double x, double y, double w, double h, Color accent) {
-        int cols = 8;
-        int rows = 5;
-        double cell = 16;
-        double ox = x + (w - (cols - 1) * cell) / 2.0;
-        double oy = y + (h - (rows - 1) * cell) / 2.0;
-        double boardW = (cols - 1) * cell;
-        double boardH = (rows - 1) * cell;
-        Shape board = Theme.round(ox - 10, oy - 10, boardW + 20, boardH + 20, 8);
-        g.setPaint(new GradientPaint(
-                (float) (ox - 10), (float) (oy - 10), new Color(64, 50, 34),
-                (float) (ox - 10), (float) (oy + boardH + 10), new Color(39, 30, 21)));
-        g.fill(board);
-        g.setColor(new Color(251, 191, 36, 55));
-        g.setStroke(new BasicStroke(0.9f));
-        for (int i = 0; i < cols; i++) {
-            g.drawLine((int) (ox + i * cell), (int) oy,
-                    (int) (ox + i * cell), (int) (oy + boardH));
-        }
-        for (int i = 0; i < rows; i++) {
-            g.drawLine((int) ox, (int) (oy + i * cell),
-                    (int) (ox + boardW), (int) (oy + i * cell));
-        }
-        int[][] stones = {
-                {1, 2, 1}, {2, 2, 2}, {3, 2, 1}, {4, 2, 2}, {5, 2, 1}, {6, 2, 2},
-                {2, 3, 1}, {3, 1, 2}, {4, 3, 1}
-        };
-        for (int[] stone : stones) {
-            double cx = ox + stone[0] * cell;
-            double cy = oy + stone[1] * cell;
-            g.setColor(new Color(0, 0, 0, 70));
-            g.fill(Theme.circle(cx + 1.5, cy + 2, 6.2));
-            if (stone[2] == 1) {
-                g.setPaint(new RadialGradientPaint(
-                        new Point2D.Double(cx - 2, cy - 2),
-                        9f,
-                        new float[]{0f, 1f},
-                        new Color[]{new Color(100, 116, 139), new Color(5, 9, 17)}));
-            } else {
-                g.setPaint(new RadialGradientPaint(
-                        new Point2D.Double(cx - 2, cy - 2),
-                        9f,
-                        new float[]{0f, 1f},
-                        new Color[]{Color.WHITE, new Color(170, 185, 202)}));
-            }
-            g.fill(Theme.circle(cx, cy, 6.2));
-        }
-    }
-
-    private void previewMemory(Graphics2D g, double x, double y, double w, double h, Color accent) {
-        double cardW = 58;
-        double cardH = 36;
-        double gap = 8;
-        double ox = x + (w - cardW * 2 - gap) / 2.0;
-        double oy = y + (h - cardH * 2 - gap) / 2.0;
-        for (int i = 0; i < 4; i++) {
-            int col = i % 2;
-            int row = i / 2;
-            double cx = ox + col * (cardW + gap);
-            double cy = oy + row * (cardH + gap);
-            Shape card = Theme.round(cx, cy, cardW, cardH, 7);
-            if (i == 0 || i == 3) {
-                g.setPaint(new GradientPaint(
-                        (float) cx, (float) cy, new Color(35, 48, 64),
-                        (float) cx, (float) (cy + cardH), new Color(20, 30, 44)));
-                g.fill(card);
-                g.setColor(Theme.alpha(accent, 65));
-                g.setStroke(new BasicStroke(1f));
-                g.draw(card);
-                g.setColor(Theme.alpha(accent, 65));
-                g.setFont(Theme.bold(13));
-                Theme.drawCentered(g, "?", cx + cardW / 2, cy + cardH / 2 + 5);
-            } else {
-                Color symbol = i == 1 ? Theme.YELLOW : Theme.PINK;
-                g.setColor(new Color(13, 19, 29));
-                g.fill(card);
-                g.setColor(Theme.alpha(symbol, 95));
-                g.draw(card);
-                if (i == 1) {
-                    drawStar(g, cx + cardW / 2, cy + cardH / 2, 12, symbol);
-                } else {
-                    drawHeart(g, cx + cardW / 2, cy + cardH / 2, 11, symbol);
-                }
-            }
-        }
-    }
-
-    private void drawStar(Graphics2D g, double cx, double cy, double radius, Color color) {
+    private void drawStar(Graphics2D g, double cx, double cy, double radius) {
         Path2D.Double star = new Path2D.Double();
         for (int i = 0; i < 10; i++) {
             double angle = -Math.PI / 2 + i * Math.PI / 5;
@@ -775,11 +728,10 @@ public final class MenuPanel extends ScaledScreen {
             }
         }
         star.closePath();
-        g.setColor(color);
         g.fill(star);
     }
 
-    private void drawHeart(Graphics2D g, double cx, double cy, double size, Color color) {
+    private void drawHeart(Graphics2D g, double cx, double cy, double size) {
         Path2D.Double heart = new Path2D.Double();
         heart.moveTo(cx, cy + size * 0.65);
         heart.curveTo(cx - size * 1.05, cy - size * 0.05,
@@ -788,79 +740,20 @@ public final class MenuPanel extends ScaledScreen {
         heart.curveTo(cx + size * 0.8, cy - size * 0.85,
                 cx + size * 1.05, cy - size * 0.05,
                 cx, cy + size * 0.65);
-        g.setColor(color);
         g.fill(heart);
-    }
-
-    private void previewSokoban(Graphics2D g, double x, double y, double w, double h, Color accent) {
-        int cols = 6;
-        int rows = 4;
-        double cell = 17;
-        double ox = x + (w - cols * cell) / 2.0;
-        double oy = y + (h - rows * cell) / 2.0;
-        for (int row = 0; row < rows; row++) {
-            for (int col = 0; col < cols; col++) {
-                double cx = ox + col * cell;
-                double cy = oy + row * cell;
-                boolean edge = row == 0 || col == 0 || row == rows - 1 || col == cols - 1;
-                if (edge) {
-                    g.setPaint(new GradientPaint(
-                            (float) cx, (float) cy, new Color(80, 75, 88),
-                            (float) cx, (float) (cy + cell), new Color(43, 42, 52)));
-                    g.fill(Theme.round(cx + 1, cy + 1, cell - 2, cell - 2, 3));
-                } else {
-                    g.setColor(new Color(255, 255, 255, 8));
-                    g.fillRect((int) cx, (int) cy, (int) cell, (int) cell);
-                    g.setColor(new Color(255, 255, 255, 7));
-                    g.drawRect((int) cx, (int) cy, (int) cell, (int) cell);
-                }
-            }
-        }
-        double tx = ox + 3 * cell + cell / 2.0;
-        double ty = oy + 1.5 * cell + cell / 2.0;
-        g.setColor(Theme.alpha(Theme.GREEN, 100));
-        g.setStroke(new BasicStroke(1.2f));
-        g.draw(Theme.circle(tx, ty, 4));
-        g.setColor(Theme.alpha(Theme.GREEN, 80));
-        g.fill(Theme.circle(tx, ty, 1.5));
-
-        double bx = ox + 2 * cell + 2;
-        double by = oy + cell + 2;
-        g.setPaint(new GradientPaint(
-                (float) bx, (float) by, new Color(253, 186, 116),
-                (float) bx, (float) (by + cell - 4), new Color(194, 65, 12)));
-        g.fill(Theme.round(bx, by, cell - 4, cell - 4, 3));
-        g.setColor(new Color(80, 35, 12, 150));
-        g.setStroke(new BasicStroke(1f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        g.drawLine((int) (bx + 3), (int) (by + 3),
-                (int) (bx + cell - 7), (int) (by + cell - 7));
-        g.drawLine((int) (bx + cell - 7), (int) (by + 3),
-                (int) (bx + 3), (int) (by + cell - 7));
-
-        double px = ox + 2.5 * cell;
-        double py = oy + 2.2 * cell;
-        g.setPaint(new RadialGradientPaint(
-                new Point2D.Double(px + cell / 2 - 2, py + cell / 2 - 2),
-                (float) (cell * 0.5),
-                new float[]{0f, 1f},
-                new Color[]{new Color(165, 243, 252), new Color(8, 145, 178)}));
-        g.fill(Theme.circle(px + cell / 2, py + cell / 2, cell * 0.32));
-        g.setColor(new Color(8, 47, 73));
-        g.fill(Theme.circle(px + cell * 0.62, py + cell * 0.45, 1.2));
-        g.fill(Theme.circle(px + cell * 0.62, py + cell * 0.65, 1.2));
     }
 
     private void drawFooter(Graphics2D g) {
         g.setFont(Theme.regular(11));
         g.setColor(Theme.alpha(Theme.MUTED, 190));
         Theme.drawCentered(g,
-                "最高分自动保存  ·  键盘 1-8 快速开始  ·  游戏中按 Esc 返回菜单",
-                DESIGN_WIDTH / 2.0, 752);
+                "最高分自动保存  ·  键盘 1-9 / 0 / QWERTY 快速开始  ·  游戏中按 Esc 返回菜单",
+                DESIGN_WIDTH / 2.0, 750);
 
         g.setFont(Theme.regular(10));
         g.setColor(Theme.alpha(Theme.DIM, 205));
         Theme.drawCentered(g,
-                "JAVA SWING  ·  OFFLINE  ·  EIGHT MINI GAMES  ·  v2.0",
-                DESIGN_WIDTH / 2.0, 776);
+                "JAVA SWING  ·  OFFLINE  ·  SIXTEEN MINI GAMES  ·  v3.0",
+                DESIGN_WIDTH / 2.0, 774);
     }
 }

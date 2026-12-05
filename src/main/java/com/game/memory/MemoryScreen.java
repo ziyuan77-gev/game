@@ -43,14 +43,11 @@ public final class MemoryScreen extends ScaledScreen {
 
     private static final int W = 960;
     private static final int H = 800;
-    private static final int SIZE = 4;
     private static final double BOARD = 620;
     private static final double BOARD_X = (W - BOARD) / 2.0;
-    private static final double BOARD_Y = 104;
+    private static final double BOARD_Y = 132;
     private static final double PAD = 18;
     private static final double GAP = 14;
-    private static final double CELL = (BOARD - PAD * 2 - GAP * (SIZE - 1)) / SIZE;
-    private static final String SCORE_KEY = "memory";
 
     private static final Color[] SYMBOL_COLORS = {
             new Color(250, 204, 21),
@@ -60,7 +57,11 @@ public final class MemoryScreen extends ScaledScreen {
             new Color(226, 232, 240),
             new Color(244, 114, 182),
             new Color(74, 222, 128),
-            new Color(45, 212, 191)
+            new Color(45, 212, 191),
+            new Color(251, 146, 60),
+            new Color(96, 165, 250),
+            new Color(232, 121, 249),
+            new Color(163, 230, 53)
     };
 
     private enum State { READY, RUNNING, WON }
@@ -99,7 +100,13 @@ public final class MemoryScreen extends ScaledScreen {
     private Card first;
     private Card second;
     private boolean resolving;
+    private int difficulty = 1;
+    private int cols = 4;
+    private int rows = 4;
+    private int pairs = 8;
     private int matchedPairs;
+    private int comboStreak;
+    private int maxCombo;
     private int moves;
     private int best;
     private int score;
@@ -112,7 +119,6 @@ public final class MemoryScreen extends ScaledScreen {
     public MemoryScreen(Runnable exitToMenu) {
         super(W, H);
         this.exitToMenu = exitToMenu;
-        this.best = HighScores.best(SCORE_KEY);
         this.frameTimer = new Timer(33, event -> {
             updateParticles();
             repaint();
@@ -158,6 +164,9 @@ public final class MemoryScreen extends ScaledScreen {
 
     private void installKeys() {
         bind(KeyEvent.VK_R, "restart", this::reset);
+        bind(KeyEvent.VK_1, "size-4", () -> setDifficulty(1));
+        bind(KeyEvent.VK_2, "size-5", () -> setDifficulty(2));
+        bind(KeyEvent.VK_3, "size-6", () -> setDifficulty(3));
         bind(KeyEvent.VK_ESCAPE, "menu", () -> {
             if (exitToMenu != null) {
                 exitToMenu.run();
@@ -199,7 +208,13 @@ public final class MemoryScreen extends ScaledScreen {
                 if (!SwingUtilities.isLeftMouseButton(event)) {
                     return;
                 }
-                int index = cardIndexAt(toDesign(event.getPoint()));
+                Point2D point = toDesign(event.getPoint());
+                int tab = tabAt(point);
+                if (tab > 0) {
+                    setDifficulty(tab);
+                    return;
+                }
+                int index = cardIndexAt(point);
                 if (index >= 0) {
                     flip(index);
                 }
@@ -210,42 +225,88 @@ public final class MemoryScreen extends ScaledScreen {
     }
 
     private void updateHover(MouseEvent event) {
-        int index = cardIndexAt(toDesign(event.getPoint()));
+        Point2D point = toDesign(event.getPoint());
+        int index = cardIndexAt(point);
         if (index != hoverIndex) {
             hoverIndex = index;
             boolean clickable = state != State.WON && index >= 0
                     && !cards.get(index).matched && !cards.get(index).faceUp && !resolving;
-            setCursor(clickable
+            setCursor(clickable || tabAt(point) > 0
                     ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
                     : Cursor.getDefaultCursor());
             repaint();
         }
     }
 
+    private int tabAt(Point2D point) {
+        double y = point.getY();
+        if (y < 92 || y > 118) {
+            return 0;
+        }
+        for (int i = 1; i <= 3; i++) {
+            double x = 48 + (i - 1) * 88;
+            if (point.getX() >= x && point.getX() <= x + 80) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    private void setDifficulty(int level) {
+        if (difficulty == level) {
+            return;
+        }
+        difficulty = level;
+        reset();
+        SoundFx.play("click");
+    }
+
+    private String scoreKey() {
+        return "memory_" + cols + "x" + rows;
+    }
+
     private int cardIndexAt(Point2D point) {
-        double x = point.getX() - BOARD_X - PAD;
-        double y = point.getY() - BOARD_Y - PAD;
+        double cell = cellSize();
+        double gridW = cols * cell + GAP * (cols - 1);
+        double gridH = rows * cell + GAP * (rows - 1);
+        double originX = BOARD_X + (BOARD - gridW) / 2.0;
+        double originY = BOARD_Y + (BOARD - gridH) / 2.0;
+        double x = point.getX() - originX;
+        double y = point.getY() - originY;
         if (x < 0 || y < 0) {
             return -1;
         }
-        int col = (int) (x / (CELL + GAP));
-        int row = (int) (y / (CELL + GAP));
-        if (col < 0 || row < 0 || col >= SIZE || row >= SIZE) {
+        int col = (int) (x / (cell + GAP));
+        int row = (int) (y / (cell + GAP));
+        if (col < 0 || row < 0 || col >= cols || row >= rows) {
             return -1;
         }
-        double localX = x - col * (CELL + GAP);
-        double localY = y - row * (CELL + GAP);
-        if (localX > CELL || localY > CELL) {
+        double localX = x - col * (cell + GAP);
+        double localY = y - row * (cell + GAP);
+        if (localX > cell || localY > cell) {
             return -1;
         }
-        return row * SIZE + col;
+        return row * cols + col;
     }
 
     private void reset() {
         hideTimer.stop();
+        if (difficulty == 1) {
+            cols = 4;
+            rows = 4;
+            pairs = 8;
+        } else if (difficulty == 2) {
+            cols = 5;
+            rows = 4;
+            pairs = 10;
+        } else {
+            cols = 6;
+            rows = 4;
+            pairs = 12;
+        }
         cards.clear();
         List<Integer> symbols = new ArrayList<>();
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < pairs; i++) {
             symbols.add(i);
             symbols.add(i);
         }
@@ -259,6 +320,8 @@ public final class MemoryScreen extends ScaledScreen {
         second = null;
         resolving = false;
         matchedPairs = 0;
+        comboStreak = 0;
+        maxCombo = 0;
         moves = 0;
         score = 0;
         newRecord = false;
@@ -266,6 +329,7 @@ public final class MemoryScreen extends ScaledScreen {
         endNanos = 0;
         hiddenAt = 0;
         hoverIndex = -1;
+        best = HighScores.best(scoreKey());
         repaint();
     }
 
@@ -297,13 +361,16 @@ public final class MemoryScreen extends ScaledScreen {
             second.matched = true;
             spawnMatchParticles(first, second);
             matchedPairs++;
+            comboStreak++;
+            maxCombo = Math.max(maxCombo, comboStreak);
             first = null;
             second = null;
             SoundFx.play("match");
-            if (matchedPairs == 8) {
+            if (matchedPairs == pairs) {
                 win();
             }
         } else {
+            comboStreak = 0;
             resolving = true;
             hideTimer.restart();
         }
@@ -327,9 +394,9 @@ public final class MemoryScreen extends ScaledScreen {
         state = State.WON;
         endNanos = System.nanoTime();
         int seconds = elapsedSeconds();
-        score = Math.max(100, 3000 - moves * 40 - seconds * 6);
+        score = Math.max(100, pairs * 300 - moves * 30 - seconds * 5 + maxCombo * 40);
         int previousBest = best;
-        best = Math.max(best, HighScores.submit(SCORE_KEY, score));
+        best = Math.max(best, HighScores.submit(scoreKey(), score));
         newRecord = score > previousBest;
         SoundFx.play(newRecord ? "record" : "win");
         spawnConfetti();
@@ -339,8 +406,8 @@ public final class MemoryScreen extends ScaledScreen {
         int indexA = cards.indexOf(a);
         int indexB = cards.indexOf(b);
         for (int index : new int[]{indexA, indexB}) {
-            double cx = cellX(index % SIZE) + CELL / 2;
-            double cy = cellY(index / SIZE) + CELL / 2;
+            double cx = cellX(index % cols) + cellSize() / 2;
+            double cy = cellY(index / cols) + cellSize() / 2;
             Color color = SYMBOL_COLORS[a.symbol];
             for (int i = 0; i < 8; i++) {
                 Particle particle = new Particle();
@@ -419,10 +486,31 @@ public final class MemoryScreen extends ScaledScreen {
 
         g.setFont(Theme.regular(12));
         g.setColor(Theme.alpha(new Color(45, 212, 191), 220));
-        g.drawString("MEMORY  ·  翻开卡牌，找出 8 组配对", 50, 74);
+        g.drawString("MEMORY  ·  " + cols + "×" + rows + "  ·  " + pairs + " 组配对", 50, 74);
 
         g.setColor(Theme.alpha(new Color(45, 212, 191), 170));
         g.fill(Theme.round(48, 84, 42, 3, 1.5));
+
+        for (int i = 1; i <= 3; i++) {
+            boolean active = i == difficulty;
+            double x = 48 + (i - 1) * 88;
+            Shape tab = Theme.round(x, 92, 80, 26, 9);
+            g.setColor(Theme.alpha(active ? new Color(45, 212, 191) : Theme.PANEL,
+                    active ? 42 : 170));
+            g.fill(tab);
+            g.setColor(Theme.alpha(active ? new Color(45, 212, 191) : Theme.TEXT,
+                    active ? 150 : 30));
+            g.draw(tab);
+            g.setFont(active ? Theme.bold(11) : Theme.regular(11));
+            g.setColor(active ? new Color(45, 212, 191) : Theme.alpha(Theme.MUTED, 220));
+            int c = i == 1 ? 4 : i == 2 ? 5 : 6;
+            Theme.drawCentered(g, c + "×4", x + 40, 109);
+        }
+        if (comboStreak > 1) {
+            g.setFont(Theme.bold(10));
+            g.setColor(Theme.PINK);
+            g.drawString("连击 x" + comboStreak, 330, 109);
+        }
 
         hudPill(g, 528, 22, 118, 54, "步数", String.valueOf(moves), Theme.TEXT);
         hudPill(g, 656, 22, 118, 54, "用时", formatTime(elapsedSeconds()),
@@ -460,7 +548,7 @@ public final class MemoryScreen extends ScaledScreen {
         g.setStroke(new BasicStroke(1.4f));
         g.draw(board);
 
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < cards.size(); i++) {
             drawCard(g, i, now);
         }
 
@@ -475,8 +563,9 @@ public final class MemoryScreen extends ScaledScreen {
 
     private void drawCard(Graphics2D g, int index, long now) {
         Card card = cards.get(index);
-        int col = index % SIZE;
-        int row = index / SIZE;
+        int col = index % cols;
+        int row = index / cols;
+        double cell = cellSize();
         double x = cellX(col);
         double y = cellY(row);
         boolean hovered = index == hoverIndex && !card.matched && !card.faceUp;
@@ -490,10 +579,10 @@ public final class MemoryScreen extends ScaledScreen {
         if (hovered) {
             scale *= 1.012;
         }
-        double w = CELL * scale;
-        double h = CELL * scale;
-        double left = x + (CELL - w) / 2;
-        double top = y + (CELL - h) / 2;
+        double w = cell * scale;
+        double h = cell * scale;
+        double left = x + (cell - w) / 2;
+        double top = y + (cell - h) / 2;
         Shape cardShape = Theme.round(left, top, w, h, 14);
 
         if (card.faceUp || card.matched) {
@@ -514,12 +603,12 @@ public final class MemoryScreen extends ScaledScreen {
 
             g.setPaint(new RadialGradientPaint(
                     new Point2D.Double(left + w / 2, top + h / 2),
-                    (float) (CELL * 0.52),
+                    (float) (cell * 0.52),
                     new float[]{0f, 1f},
                     new Color[]{Theme.alpha(symbolColor, card.matched ? 50 : 32), Theme.alpha(symbolColor, 0)}));
-            g.fill(Theme.circle(left + w / 2, top + h / 2, CELL * 0.52));
+            g.fill(Theme.circle(left + w / 2, top + h / 2, cell * 0.52));
 
-            drawSymbol(g, card.symbol, left + w / 2, top + h / 2, CELL * 0.46,
+            drawSymbol(g, card.symbol, left + w / 2, top + h / 2, cell * 0.46,
                     card.matched ? Theme.alpha(symbolColor, 170) : symbolColor);
 
             if (card.matched) {
@@ -565,7 +654,7 @@ public final class MemoryScreen extends ScaledScreen {
             Path2D.Double diamond = new Path2D.Double();
             double cx = left + w / 2;
             double cy = top + h / 2;
-            double r = CELL * 0.16;
+            double r = cell * 0.16;
             diamond.moveTo(cx, cy - r);
             diamond.lineTo(cx + r, cy);
             diamond.lineTo(cx, cy + r);
@@ -573,8 +662,8 @@ public final class MemoryScreen extends ScaledScreen {
             diamond.closePath();
             g.draw(diamond);
             g.setColor(Theme.alpha(accent, 40));
-            g.setFont(Theme.bold((float) (CELL * 0.28)));
-            Theme.drawCentered(g, "?", cx, cy + CELL * 0.09);
+            g.setFont(Theme.bold((float) (cell * 0.28)));
+            Theme.drawCentered(g, "?", cx, cy + cell * 0.09);
         }
     }
 
@@ -655,10 +744,45 @@ public final class MemoryScreen extends ScaledScreen {
                 triangle.closePath();
                 g.fill(triangle);
             }
-            default -> { // ring
+            case 7 -> { // ring
                 g.setStroke(new BasicStroke((float) (size * 0.16),
                         BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g.draw(Theme.circle(cx, cy, size * 0.34));
+            }
+            case 8 -> { // rounded square
+                g.fill(Theme.round(cx - size * 0.34, cy - size * 0.34,
+                        size * 0.68, size * 0.68, size * 0.14));
+            }
+            case 9 -> { // plus
+                g.fill(Theme.round(cx - size * 0.12, cy - size * 0.45,
+                        size * 0.24, size * 0.9, size * 0.1));
+                g.fill(Theme.round(cx - size * 0.45, cy - size * 0.12,
+                        size * 0.9, size * 0.24, size * 0.1));
+            }
+            case 10 -> { // hexagon
+                Path2D.Double hex = new Path2D.Double();
+                for (int i = 0; i < 6; i++) {
+                    double angle = -Math.PI / 2 + i * Math.PI / 3;
+                    double px = cx + Math.cos(angle) * size * 0.46;
+                    double py = cy + Math.sin(angle) * size * 0.46;
+                    if (i == 0) {
+                        hex.moveTo(px, py);
+                    } else {
+                        hex.lineTo(px, py);
+                    }
+                }
+                hex.closePath();
+                g.fill(hex);
+            }
+            default -> { // hourglass
+                Path2D.Double glass = new Path2D.Double();
+                double s = size * 0.43;
+                glass.moveTo(cx - s, cy - s);
+                glass.lineTo(cx + s, cy - s);
+                glass.lineTo(cx - s, cy + s);
+                glass.lineTo(cx + s, cy + s);
+                glass.closePath();
+                g.fill(glass);
             }
         }
     }
@@ -727,15 +851,25 @@ public final class MemoryScreen extends ScaledScreen {
         g.setFont(Theme.regular(12));
         g.setColor(Theme.alpha(Theme.MUTED, 190));
         Theme.drawCentered(g,
-                "点击翻开卡牌   ·   找出 8 组相同图案   ·   R 重新开始   ·   Esc 返回菜单",
+                "点击翻开卡牌   ·   找出所有配对   ·   1/2/3 难度   ·   R 重新开始   ·   Esc 返回菜单",
                 W / 2.0, 778);
     }
 
+    private double cellSize() {
+        double fitW = (BOARD - PAD * 2 - GAP * (cols - 1)) / cols;
+        double fitH = (BOARD - PAD * 2 - GAP * (rows - 1)) / rows;
+        return Math.min(fitW, fitH);
+    }
+
     private double cellX(int col) {
-        return BOARD_X + PAD + col * (CELL + GAP);
+        double cell = cellSize();
+        double gridW = cols * cell + GAP * (cols - 1);
+        return BOARD_X + (BOARD - gridW) / 2.0 + col * (cell + GAP);
     }
 
     private double cellY(int row) {
-        return BOARD_Y + PAD + row * (CELL + GAP);
+        double cell = cellSize();
+        double gridH = rows * cell + GAP * (rows - 1);
+        return BOARD_Y + (BOARD - gridH) / 2.0 + row * (cell + GAP);
     }
 }

@@ -60,6 +60,28 @@ public final class HighScores {
         return best;
     }
 
+    /** Best time in milliseconds; 0 means no time has been recorded yet. */
+    public static synchronized long bestTime(String game) {
+        try {
+            long value = Long.parseLong(VALUES.getProperty(game + "_time_ms", "0").trim());
+            return Math.max(0, value);
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
+    }
+
+    /** Stores a time if it is faster than the previous best time. */
+    public static synchronized long submitTime(String game, long millis) {
+        long best = bestTime(game);
+        long safe = Math.max(1, millis);
+        if (best == 0 || safe < best) {
+            VALUES.setProperty(game + "_time_ms", Long.toString(safe));
+            save();
+            return safe;
+        }
+        return best;
+    }
+
     private static void save() {
         try {
             Files.createDirectories(FILE.getParent());

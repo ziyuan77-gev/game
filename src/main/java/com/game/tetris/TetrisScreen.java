@@ -116,11 +116,21 @@ public final class TetrisScreen extends ScaledScreen {
         Color color;
     }
 
+    private static final class FloatText {
+        double x;
+        double y;
+        String text;
+        Color color;
+        long start;
+        long end;
+    }
+
     private final Runnable exitToMenu;
     private final PieceType[][] grid = new PieceType[ROWS][COLS];
     private final ArrayDeque<PieceType> bag = new ArrayDeque<>();
     private final ArrayDeque<PieceType> next = new ArrayDeque<>();
     private final List<Particle> particles = new ArrayList<>();
+    private final List<FloatText> floatTexts = new ArrayList<>();
     private final Random random = new Random();
     private final Random fxRandom = new Random();
     private final Timer frameTimer;
@@ -132,6 +142,7 @@ public final class TetrisScreen extends ScaledScreen {
     private int score;
     private int lines;
     private int level = 1;
+    private int comboStreak;
     private int best;
     private boolean newRecord;
     private double dropAccumulator;
@@ -218,11 +229,13 @@ public final class TetrisScreen extends ScaledScreen {
         bag.clear();
         next.clear();
         particles.clear();
+        floatTexts.clear();
         hold = null;
         canHold = true;
         score = 0;
         lines = 0;
         level = 1;
+        comboStreak = 0;
         newRecord = false;
         dropAccumulator = 0;
         lastFrame = 0;
@@ -455,6 +468,7 @@ public final class TetrisScreen extends ScaledScreen {
             }
         }
         int cleared = clearLines();
+        long now = System.nanoTime();
         if (cleared > 0) {
             int base = switch (cleared) {
                 case 1 -> 100;
@@ -462,7 +476,16 @@ public final class TetrisScreen extends ScaledScreen {
                 case 3 -> 500;
                 default -> 800;
             };
-            score += base * level;
+            comboStreak++;
+            int gained = base * level;
+            if (comboStreak > 1) {
+                gained += (comboStreak - 1) * 50 * level;
+            }
+            boolean perfectClear = gridEmpty();
+            if (perfectClear) {
+                gained += 1000 * level;
+            }
+            score += gained;
             lines += cleared;
             int nextLevel = 1 + lines / 10;
             if (nextLevel > level) {
@@ -470,11 +493,20 @@ public final class TetrisScreen extends ScaledScreen {
                 SoundFx.play("level");
             }
             spawnLineParticles(cleared);
-            SoundFx.play("clear");
-            shakeUntil = System.nanoTime() + 220_000_000L;
+            SoundFx.play(perfectClear ? "record" : "clear");
+            shakeUntil = now + 220_000_000L;
+            addFloat("+" + gained, Theme.PURPLE, BOARD_Y + BOARD_H * 0.56);
+            if (comboStreak > 1) {
+                addFloat("COMBO x" + comboStreak, Theme.PINK, BOARD_Y + BOARD_H * 0.48);
+            }
+            if (perfectClear) {
+                addFloat("PERFECT CLEAR", Theme.YELLOW, BOARD_Y + BOARD_H * 0.4);
+            }
         } else {
+            comboStreak = 0;
             SoundFx.play("place");
         }
+        floatTexts.removeIf(text -> now >= text.end);
         canHold = true;
         dropAccumulator = 0;
         current = null;
@@ -507,6 +539,29 @@ public final class TetrisScreen extends ScaledScreen {
             y++;
         }
         return cleared;
+    }
+
+    private boolean gridEmpty() {
+        for (int y = 0; y < ROWS; y++) {
+            for (int x = 0; x < COLS; x++) {
+                if (grid[y][x] != null) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private void addFloat(String text, Color color, double y) {
+        long now = System.nanoTime();
+        FloatText floatText = new FloatText();
+        floatText.x = BOARD_X + BOARD_W / 2.0;
+        floatText.y = y;
+        floatText.text = text;
+        floatText.color = color;
+        floatText.start = now;
+        floatText.end = now + 1_300_000_000L;
+        floatTexts.add(floatText);
     }
 
     private void spawnLineParticles(int cleared) {
@@ -591,6 +646,8 @@ public final class TetrisScreen extends ScaledScreen {
             particle.vy += particle.gravity * dt;
             particle.vx *= 1 - 0.8 * dt;
         }
+        long now = System.nanoTime();
+        floatTexts.removeIf(text -> now >= text.end);
     }
 
     @Override
@@ -726,6 +783,7 @@ public final class TetrisScreen extends ScaledScreen {
             }
 
             drawParticles(board);
+            drawFloats(board, now);
         } finally {
             board.dispose();
         }
@@ -771,6 +829,16 @@ public final class TetrisScreen extends ScaledScreen {
         }
     }
 
+    private void drawFloats(Graphics2D g, long now) {
+        for (FloatText text : floatTexts) {
+            double progress = Theme.clamp((now - text.start)
+                    / (double) Math.max(1, text.end - text.start), 0, 1);
+            g.setFont(Theme.bold(18));
+            g.setColor(Theme.alpha(text.color, (int) ((1 - progress) * 235)));
+            Theme.drawCentered(g, text.text, text.x, text.y - progress * 34);
+        }
+    }
+
     private void drawLeftPanel(Graphics2D g) {
         panel(g, 70, 140, 210, 220);
         g.setFont(Theme.regular(11));
@@ -786,6 +854,11 @@ public final class TetrisScreen extends ScaledScreen {
         g.setFont(Theme.bold(28));
         g.setColor(Theme.TEXT);
         g.drawString(String.valueOf(lines), 88, 290);
+        if (comboStreak > 1) {
+            g.setFont(Theme.bold(11));
+            g.setColor(Theme.PINK);
+            g.drawString("COMBO x" + comboStreak, 90, 328);
+        }
 
         String[] controls = {
                 "← →   移动",

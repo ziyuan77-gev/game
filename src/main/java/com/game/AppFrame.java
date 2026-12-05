@@ -1,14 +1,22 @@
 package com.game;
 
+import com.game.flappy.FlappyScreen;
 import com.game.gomoku.GomokuScreen;
+import com.game.lights.LightsOutScreen;
+import com.game.maze.MazeScreen;
 import com.game.memory.MemoryScreen;
 import com.game.merge2048.Game2048Screen;
 import com.game.mines.MinesweeperScreen;
 import com.game.pinball.PinballScreen;
+import com.game.pong.PongScreen;
+import com.game.simon.SimonScreen;
+import com.game.slide.SlidingPuzzleScreen;
 import com.game.snake.SnakeScreen;
 import com.game.sokoban.SokobanScreen;
+import com.game.space.SpaceShooterScreen;
 import com.game.tetris.TetrisScreen;
 import com.game.ui.MenuPanel;
+import com.game.whack.WhackScreen;
 import com.game.ui.Theme;
 
 import javax.swing.JFrame;
@@ -33,6 +41,14 @@ public final class AppFrame extends JFrame {
     private static final String CARD_GOMOKU = "gomoku";
     private static final String CARD_MEMORY = "memory";
     private static final String CARD_SOKOBAN = "sokoban";
+    private static final String CARD_SPACE = "space";
+    private static final String CARD_FLAPPY = "flappy";
+    private static final String CARD_PONG = "pong";
+    private static final String CARD_WHACK = "whack";
+    private static final String CARD_LIGHTS = "lights";
+    private static final String CARD_SLIDE = "slide";
+    private static final String CARD_MAZE = "maze";
+    private static final String CARD_SIMON = "simon";
 
     private final CardLayout cards = new CardLayout();
     private final JPanel deck = new JPanel(cards);
@@ -45,11 +61,19 @@ public final class AppFrame extends JFrame {
     private final GomokuScreen gomoku;
     private final MemoryScreen memory;
     private final SokobanScreen sokoban;
+    private final SpaceShooterScreen space;
+    private final FlappyScreen flappy;
+    private final PongScreen pong;
+    private final WhackScreen whack;
+    private final LightsOutScreen lights;
+    private final SlidingPuzzleScreen slide;
+    private final MazeScreen maze;
+    private final SimonScreen simon;
 
     private Screen current;
 
     public AppFrame() {
-        super("休闲小游戏  ·  8 款经典合集");
+        super("休闲小游戏  ·  16 款经典合集");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setMinimumSize(new Dimension(820, 700));
         setSize(1000, 830);
@@ -64,6 +88,15 @@ public final class AppFrame extends JFrame {
         gomoku = new GomokuScreen(this::showMenu);
         memory = new MemoryScreen(this::showMenu);
         sokoban = new SokobanScreen(this::showMenu);
+        space = new SpaceShooterScreen(this::showMenu);
+        flappy = new FlappyScreen(this::showMenu);
+        pong = new PongScreen(this::showMenu);
+        whack = new WhackScreen(this::showMenu);
+        lights = new LightsOutScreen(this::showMenu);
+        slide = new SlidingPuzzleScreen(this::showMenu);
+        maze = new MazeScreen(this::showMenu);
+        simon = new SimonScreen(this::showMenu);
+
         menu = new MenuPanel(
                 this::showSnake,
                 this::showPinball,
@@ -72,7 +105,15 @@ public final class AppFrame extends JFrame {
                 this::showMines,
                 this::showGomoku,
                 this::showMemory,
-                this::showSokoban);
+                this::showSokoban,
+                this::showSpace,
+                this::showFlappy,
+                this::showPong,
+                this::showWhack,
+                this::showLights,
+                this::showSlide,
+                this::showMaze,
+                this::showSimon);
 
         deck.setBackground(Theme.BG_TOP);
         deck.setOpaque(true);
@@ -85,6 +126,14 @@ public final class AppFrame extends JFrame {
         deck.add(gomoku, CARD_GOMOKU);
         deck.add(memory, CARD_MEMORY);
         deck.add(sokoban, CARD_SOKOBAN);
+        deck.add(space, CARD_SPACE);
+        deck.add(flappy, CARD_FLAPPY);
+        deck.add(pong, CARD_PONG);
+        deck.add(whack, CARD_WHACK);
+        deck.add(lights, CARD_LIGHTS);
+        deck.add(slide, CARD_SLIDE);
+        deck.add(maze, CARD_MAZE);
+        deck.add(simon, CARD_SIMON);
         setContentPane(deck);
 
         addWindowListener(new WindowAdapter() {
@@ -133,6 +182,38 @@ public final class AppFrame extends JFrame {
 
     private void showSokoban() {
         switchTo(sokoban, CARD_SOKOBAN);
+    }
+
+    private void showSpace() {
+        switchTo(space, CARD_SPACE);
+    }
+
+    private void showFlappy() {
+        switchTo(flappy, CARD_FLAPPY);
+    }
+
+    private void showPong() {
+        switchTo(pong, CARD_PONG);
+    }
+
+    private void showWhack() {
+        switchTo(whack, CARD_WHACK);
+    }
+
+    private void showLights() {
+        switchTo(lights, CARD_LIGHTS);
+    }
+
+    private void showSlide() {
+        switchTo(slide, CARD_SLIDE);
+    }
+
+    private void showMaze() {
+        switchTo(maze, CARD_MAZE);
+    }
+
+    private void showSimon() {
+        switchTo(simon, CARD_SIMON);
     }
 
     private void switchTo(Screen screen, String card) {

@@ -22,7 +22,9 @@ import java.awt.RadialGradientPaint;
 import java.awt.Shape;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.awt.geom.Arc2D;
 import java.awt.geom.Ellipse2D;
+import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayDeque;
@@ -85,6 +87,15 @@ public final class SnakeScreen extends ScaledScreen {
         Color color;
     }
 
+    private static final class FloatText {
+        double x;
+        double y;
+        String text;
+        Color color;
+        long start;
+        long end;
+    }
+
     private final Runnable exitToMenu;
     private final LinkedList<Point2D.Double> snake = new LinkedList<>();
     private final ArrayDeque<Dir> turnQueue = new ArrayDeque<>();
@@ -102,6 +113,12 @@ public final class SnakeScreen extends ScaledScreen {
     private int best;
     private boolean newRecord;
     private boolean boardFull;
+    private Point2D.Double bonusFood;
+    private long bonusUntil;
+    private int combo = 1;
+    private long comboUntil;
+    private boolean wrapMode;
+    private final List<FloatText> floatTexts = new ArrayList<>();
     private long shakeUntil;
     private long lastRender;
 
@@ -152,6 +169,7 @@ public final class SnakeScreen extends ScaledScreen {
         bind(KeyEvent.VK_DOWN, "down", () -> turn(Dir.DOWN));
         bind(KeyEvent.VK_S, "s", () -> turn(Dir.DOWN));
         bind(KeyEvent.VK_SPACE, "space", this::handleSpace);
+        bind(KeyEvent.VK_M, "wrap", this::toggleWrap);
         bind(KeyEvent.VK_ENTER, "enter", this::handleEnter);
         bind(KeyEvent.VK_R, "restart", this::restart);
         bind(KeyEvent.VK_ESCAPE, "menu", () -> {
@@ -193,12 +211,25 @@ public final class SnakeScreen extends ScaledScreen {
         eaten = 0;
         newRecord = false;
         boardFull = false;
+        bonusFood = null;
+        bonusUntil = 0;
+        combo = 1;
+        comboUntil = 0;
+        floatTexts.clear();
         shakeUntil = 0;
         lastRender = 0;
         state = State.READY;
         spawnFood();
         logicTimer.setDelay(delay());
         repaint();
+    }
+
+    private void toggleWrap() {
+        if (state == State.READY) {
+            wrapMode = !wrapMode;
+            SoundFx.play("click");
+            repaint();
+        }
     }
 
     private void handleSpace() {
@@ -288,23 +319,35 @@ public final class SnakeScreen extends ScaledScreen {
 
         Point2D.Double head = snake.getFirst();
         Point2D.Double next = new Point2D.Double(head.x + direction.dx, head.y + direction.dy);
-        if (next.x < 0 || next.y < 0 || next.x >= COLS || next.y >= ROWS) {
+        if (wrapMode) {
+            next.x = (next.x + COLS) % COLS;
+            next.y = (next.y + ROWS) % ROWS;
+        } else if (next.x < 0 || next.y < 0 || next.x >= COLS || next.y >= ROWS) {
             endGame(false, next);
             return;
         }
 
         boolean grow = sameCell(next, food);
+        boolean golden = bonusFood != null && sameCell(next, bonusFood);
+        boolean growing = grow || golden;
         Point2D.Double tail = snake.getLast();
         for (Point2D.Double part : snake) {
-            if (sameCell(part, next) && (grow || part != tail)) {
+            if (sameCell(part, next) && (growing || part != tail)) {
                 endGame(false, next);
                 return;
             }
         }
 
         snake.addFirst(next);
-        if (grow) {
-            score += 10 + Math.min(10, eaten / 5) * 2;
+        if (golden) {
+            bonusFood = null;
+            bonusUntil = 0;
+            award(50, cellCenterX(next), cellCenterY(next), Theme.YELLOW);
+            spawnBurst(cellCenterX(next), cellCenterY(next), 28, Theme.YELLOW);
+            SoundFx.play("coin");
+        } else if (grow) {
+            int base = 10 + Math.min(10, eaten / 5) * 2;
+            award(base, cellCenterX(next), cellCenterY(next), Theme.GREEN);
             eaten++;
             logicTimer.setDelay(delay());
             spawnBurst(cellCenterX(food), cellCenterY(food), 16, Theme.GREEN);
@@ -314,14 +357,69 @@ public final class SnakeScreen extends ScaledScreen {
                 endGame(true, next);
                 return;
             }
+            if (eaten % 5 == 0) {
+                spawnBonus();
+            }
         } else {
             snake.removeLast();
         }
+        if (bonusFood != null && System.nanoTime() > bonusUntil) {
+            bonusFood = null;
+            bonusUntil = 0;
+        }
+    }
+
+    private void award(int base, double x, double y, Color color) {
+        long now = System.nanoTime();
+        if (now < comboUntil) {
+            combo = Math.min(5, combo + 1);
+        } else {
+            combo = 1;
+        }
+        comboUntil = now + 2_400_000_000L;
+        int gained = base * combo;
+        score += gained;
+        FloatText text = new FloatText();
+        text.x = x;
+        text.y = y - 12;
+        text.text = combo > 1 ? "+" + gained + "  x" + combo : "+" + gained;
+        text.color = color;
+        text.start = now;
+        text.end = now + 1_000_000_000L;
+        floatTexts.add(text);
+    }
+
+    private void spawnBonus() {
+        if (bonusFood != null) {
+            return;
+        }
+        List<Point2D.Double> free = new ArrayList<>();
+        for (int y = 0; y < ROWS; y++) {
+            for (int x = 0; x < COLS; x++) {
+                Point2D.Double cell = new Point2D.Double(x, y);
+                if (!occupied(cell) && !sameCell(cell, food)) {
+                    free.add(cell);
+                }
+            }
+        }
+        if (free.isEmpty()) {
+            return;
+        }
+        bonusFood = free.get(random.nextInt(free.size()));
+        bonusUntil = System.nanoTime() + 7_000_000_000L;
+        FloatText text = new FloatText();
+        text.x = cellCenterX(bonusFood);
+        text.y = cellCenterY(bonusFood) - 18;
+        text.text = "金果！";
+        text.color = Theme.YELLOW;
+        text.start = System.nanoTime();
+        text.end = text.start + 1_100_000_000L;
+        floatTexts.add(text);
     }
 
     private boolean spawnFood() {
-        int occupied = snake.size();
-        int free = COLS * ROWS - occupied;
+        int avoided = bonusFood == null ? 0 : 1;
+        int free = COLS * ROWS - snake.size() - avoided;
         if (free <= 0) {
             return false;
         }
@@ -329,7 +427,8 @@ public final class SnakeScreen extends ScaledScreen {
         for (int y = 0; y < ROWS; y++) {
             for (int x = 0; x < COLS; x++) {
                 Point2D.Double candidate = new Point2D.Double(x, y);
-                if (occupied(candidate)) {
+                if (occupied(candidate)
+                        || (bonusFood != null && sameCell(candidate, bonusFood))) {
                     continue;
                 }
                 if (pick-- == 0) {
@@ -423,6 +522,7 @@ public final class SnakeScreen extends ScaledScreen {
             particle.vy += particle.gravity * dt;
             particle.vx *= 1 - 1.1 * dt;
         }
+        floatTexts.removeIf(text -> now >= text.end);
     }
 
     @Override
@@ -484,6 +584,17 @@ public final class SnakeScreen extends ScaledScreen {
 
         g.setColor(Theme.alpha(Theme.GREEN, 170));
         g.fill(Theme.round(48, 84, 42, 3, 1.5));
+
+        if (wrapMode) {
+            Shape badge = Theme.round(290, 26, 104, 30, 10);
+            g.setColor(Theme.alpha(Theme.CYAN, 32));
+            g.fill(badge);
+            g.setColor(Theme.alpha(Theme.CYAN, 100));
+            g.draw(badge);
+            g.setFont(Theme.bold(11));
+            g.setColor(Theme.CYAN);
+            Theme.drawCentered(g, "穿墙模式", 342, 46);
+        }
 
         statPill(g, 620, 22, 140, 54, "得分", score, Theme.GREEN);
         statPill(g, 772, 22, 140, 54, "最高分", Math.max(best, score), Theme.TEXT);
@@ -552,7 +663,78 @@ public final class SnakeScreen extends ScaledScreen {
         g.draw(inner);
 
         drawFood(g, now);
+        drawBonus(g, now);
         drawSnake(g);
+        drawFloats(g, now);
+        if (combo > 1 && System.nanoTime() < comboUntil) {
+            String text = "连击 x" + combo;
+            g.setFont(Theme.bold(11));
+            FontMetrics metrics = g.getFontMetrics();
+            double width = metrics.stringWidth(text) + 24;
+            Shape chip = Theme.round(BOARD_X + BOARD - width - 14, BOARD_Y + 14, width, 24, 12);
+            g.setColor(new Color(8, 16, 23, 190));
+            g.fill(chip);
+            g.setColor(Theme.alpha(Theme.YELLOW, 110));
+            g.draw(chip);
+            g.setColor(Theme.YELLOW);
+            Theme.drawCentered(g, text, BOARD_X + BOARD - 14 - width / 2.0, BOARD_Y + 31);
+        }
+    }
+
+    private void drawBonus(Graphics2D g, long now) {
+        if (bonusFood == null || now > bonusUntil) {
+            return;
+        }
+        double x = cellCenterX(bonusFood);
+        double y = cellCenterY(bonusFood);
+        double pulse = 1.0 + 0.08 * Math.sin(now / 130_000_000.0);
+        g.setPaint(new RadialGradientPaint(
+                new Point2D.Double(x, y),
+                27f,
+                new float[]{0f, 0.55f, 1f},
+                new Color[]{
+                        Theme.alpha(Theme.YELLOW, 90),
+                        Theme.alpha(Theme.ORANGE, 35),
+                        Theme.alpha(Theme.ORANGE, 0)}));
+        g.fill(new Ellipse2D.Double(x - 27, y - 27, 54, 54));
+
+        double remaining = Theme.clamp((bonusUntil - now) / 7_000_000_000.0, 0, 1);
+        g.setColor(Theme.alpha(Theme.YELLOW, 120));
+        g.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(new Arc2D.Double(x - 16, y - 16, 32, 32, 90, -360 * remaining, Arc2D.OPEN));
+
+        Path2D.Double star = new Path2D.Double();
+        for (int i = 0; i < 10; i++) {
+            double angle = -Math.PI / 2 + i * Math.PI / 5;
+            double radius = i % 2 == 0 ? 9.5 * pulse : 4.4 * pulse;
+            double px = x + Math.cos(angle) * radius;
+            double py = y + Math.sin(angle) * radius;
+            if (i == 0) {
+                star.moveTo(px, py);
+            } else {
+                star.lineTo(px, py);
+            }
+        }
+        star.closePath();
+        g.setPaint(new RadialGradientPaint(
+                new Point2D.Double(x - 2, y - 3),
+                11f,
+                new float[]{0f, 1f},
+                new Color[]{new Color(254, 249, 195), new Color(250, 204, 21)}));
+        g.fill(star);
+        g.setColor(new Color(146, 64, 14, 180));
+        g.setStroke(new BasicStroke(1f));
+        g.draw(star);
+    }
+
+    private void drawFloats(Graphics2D g, long now) {
+        for (FloatText text : floatTexts) {
+            double progress = Theme.clamp((now - text.start)
+                    / (double) Math.max(1, text.end - text.start), 0, 1);
+            g.setFont(Theme.bold(13));
+            g.setColor(Theme.alpha(text.color, (int) ((1 - progress) * 230)));
+            Theme.drawCentered(g, text.text, text.x, text.y - progress * 28);
+        }
     }
 
     private void drawSnake(Graphics2D g) {
@@ -784,7 +966,7 @@ public final class SnakeScreen extends ScaledScreen {
 
     private void drawReadyBanner(Graphics2D g, long now) {
         double cardW = 500;
-        double cardH = 172;
+        double cardH = 192;
         double cardX = BOARD_X + (BOARD - cardW) / 2.0;
         double cardY = BOARD_Y + 36;
         g.setPaint(new java.awt.RadialGradientPaint(
@@ -813,7 +995,8 @@ public final class SnakeScreen extends ScaledScreen {
         Theme.drawCentered(g, "按方向键 / WASD 开始", W / 2.0, cardY + 120);
         g.setFont(Theme.regular(11));
         g.setColor(Theme.alpha(Theme.DIM, 255));
-        Theme.drawCentered(g, "空格 暂停  ·  R 重开  ·  Esc 返回菜单", W / 2.0, cardY + 150);
+        Theme.drawCentered(g, "空格 暂停  ·  M 穿墙：" + (wrapMode ? "开" : "关")
+                + "  ·  R 重开  ·  Esc 返回菜单", W / 2.0, cardY + 168);
     }
 
     private void drawCenteredTitle(Graphics2D g, String text, double baseline, Color color) {
@@ -828,7 +1011,7 @@ public final class SnakeScreen extends ScaledScreen {
         g.setFont(Theme.regular(12));
         g.setColor(Theme.alpha(Theme.MUTED, 190));
         Theme.drawCentered(g,
-                "↑↓←→ / WASD  移动     空格  暂停     R  重开     Esc  返回菜单",
+                "↑↓←→ / WASD  移动     空格  暂停     M  穿墙模式     R  重开     Esc  返回菜单",
                 W / 2.0, 786);
 
         g.setFont(Theme.regular(10));
